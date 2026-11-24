@@ -116,8 +116,20 @@ export function isSuperAdminUser(user: User | null): boolean {
 }
 
 export async function signInWithGmail(): Promise<User> {
-  const result = await signInWithPopup(auth, googleProvider);
-  return result.user;
+  try {
+    const result = await signInWithPopup(auth, googleProvider);
+    return result.user;
+  } catch (err) {
+    const code = (err as { code?: string })?.code || '';
+    const msg = err instanceof Error ? err.message : String(err);
+    if (code === 'auth/unauthorized-domain' || msg.includes('auth/unauthorized-domain')) {
+      const host = typeof window !== 'undefined' ? window.location.hostname : '';
+      throw new Error(
+        `Tên miền "${host}" chưa được cấp phép đăng nhập Gmail trên Firebase. Vui lòng mở Firebase Console (project ${firebaseConfig.projectId}) → Authentication → Settings → Authorized domains và thêm chính xác: ${host}`
+      );
+    }
+    throw err;
+  }
 }
 
 export async function signOutGmail(): Promise<void> {

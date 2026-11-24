@@ -13,6 +13,7 @@ export interface WorkerEnv {
     fetch(request: Request): Promise<Response>;
   };
   GEMINI_API_KEY?: string;
+  GOOGLE_API_KEY?: string;
   RESEND_API_KEY?: string;
   RESEND_FROM_EMAIL?: string;
   EMAIL_WEBHOOK_URL?: string;
@@ -23,6 +24,20 @@ export default {
   async fetch(request: Request, env: WorkerEnv): Promise<Response> {
     const url = new URL(request.url);
     const { pathname } = url;
+
+    if (request.method === 'GET' && pathname === '/api/health') {
+      const hasGemini = Boolean(
+        (env.GEMINI_API_KEY || env.GOOGLE_API_KEY || '').trim()
+      );
+      return new Response(
+        JSON.stringify({
+          ok: true,
+          runtime: 'cloudflare-worker',
+          geminiConfigured: hasGemini,
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } }
+      );
+    }
 
     if (request.method === 'POST' && pathname === '/api/auth/permission') {
       return handlePermissionPost({ request });

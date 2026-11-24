@@ -9,6 +9,7 @@ interface CloudflarePagesContext {
   request: Request;
   env: {
     GEMINI_API_KEY?: string;
+    GOOGLE_API_KEY?: string;
     RESEND_API_KEY?: string;
     RESEND_FROM_EMAIL?: string;
     EMAIL_WEBHOOK_URL?: string;
@@ -50,7 +51,7 @@ export async function onRequestPost(context: CloudflarePagesContext): Promise<Re
       mode,
       outputStack,
       customNotes,
-      apiKey: context.env.GEMINI_API_KEY,
+      apiKey: context.env.GEMINI_API_KEY || context.env.GOOGLE_API_KEY,
     });
 
     const pkg = await buildPackageZipBytes(project, {

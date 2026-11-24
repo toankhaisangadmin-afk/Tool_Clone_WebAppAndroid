@@ -63,7 +63,9 @@ service cloud.firestore {
         && data.keys().hasOnly([
           'packageId', 'ownerUid', 'ownerEmail', 'title', 'sourceUrl',
           'detectedKind', 'outputStack', 'moduleSlug', 'fileCount', 'zipBytes',
-          'emailNotified', 'createdAt'
+          'emailNotified', 'createdAt',
+          'description', 'developerOrDomain', 'categoryOrType',
+          'folderOrCategory', 'customNote', 'pinned', 'updatedAt'
         ])
         && isValidId(data.packageId)
         && isValidId(data.ownerUid)
@@ -76,7 +78,14 @@ service cloud.firestore {
         && data.fileCount is int && data.fileCount >= 0 && data.fileCount <= 500
         && data.zipBytes is int && data.zipBytes >= 0 && data.zipBytes <= 50000000
         && data.emailNotified is bool
-        && data.createdAt is timestamp;
+        && data.createdAt is timestamp
+        && (!('description' in data) || (data.description is string && data.description.size() <= 600))
+        && (!('developerOrDomain' in data) || (data.developerOrDomain is string && data.developerOrDomain.size() <= 160))
+        && (!('categoryOrType' in data) || (data.categoryOrType is string && data.categoryOrType.size() <= 100))
+        && (!('folderOrCategory' in data) || (data.folderOrCategory is string && data.folderOrCategory.size() <= 80))
+        && (!('customNote' in data) || (data.customNote is string && data.customNote.size() <= 500))
+        && (!('pinned' in data) || data.pinned is bool)
+        && (!('updatedAt' in data) || data.updatedAt is timestamp);
     }
 
     function isValidAdminNotification(data) {
@@ -170,14 +179,24 @@ service cloud.firestore {
         && incoming().packageId == packageId
         && incoming().ownerUid == request.auth.uid
         && incoming().ownerEmail == request.auth.token.email
-        && incoming().createdAt == request.time;
+        && incoming().createdAt == request.time
+        && (!('updatedAt' in incoming()) || incoming().updatedAt == request.time);
       allow update: if isValidId(packageId)
-        && isSuperAdmin()
+        && isVerified()
         && isValidClonePackage(incoming())
         && incoming().packageId == existing().packageId
         && incoming().ownerUid == existing().ownerUid
+        && incoming().ownerEmail == existing().ownerEmail
+        && incoming().sourceUrl == existing().sourceUrl
         && incoming().createdAt == existing().createdAt
-        && incoming().diff(existing()).affectedKeys().hasOnly(['emailNotified']);
+        && (
+          ((isSuperAdmin() || existing().ownerUid == request.auth.uid)
+            && incoming().updatedAt == request.time
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'title', 'description', 'folderOrCategory', 'customNote', 'pinned', 'updatedAt'
+            ])) ||
+          (isSuperAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['emailNotified']))
+        );
       allow delete: if isValidId(packageId) && (isSuperAdmin() || (isVerified() && existing().ownerUid == request.auth.uid));
     }
 

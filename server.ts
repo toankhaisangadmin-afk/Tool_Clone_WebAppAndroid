@@ -149,6 +149,18 @@ async function authenticateBearerRequest(
 const app = express();
 app.use(express.json({ limit: '6mb' }));
 
+app.get('/api/health', (_req, res) => {
+  const hasGemini = Boolean(
+    (process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY || '').trim()
+  );
+  res.setHeader('Cache-Control', 'no-store');
+  res.json({
+    ok: true,
+    runtime: 'node',
+    geminiConfigured: hasGemini,
+  });
+});
+
 app.post('/api/auth/permission', async (req, res) => {
   try {
     const { idToken, user } = await authenticateBearerRequest(req);
@@ -184,7 +196,7 @@ app.post('/api/clone', async (req, res) => {
       mode,
       outputStack,
       customNotes,
-      apiKey: process.env.GEMINI_API_KEY,
+      apiKey: process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY,
       extraHostValidator: nodeDnsSsrfGuard,
     });
 
@@ -240,7 +252,7 @@ app.post('/api/refine', async (req, res) => {
     const updatedProject = await runRefinePipeline({
       project,
       instruction,
-      apiKey: process.env.GEMINI_API_KEY,
+      apiKey: process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY,
     });
 
     const pkg = await buildPackageZipBytes(updatedProject, {

@@ -126,9 +126,43 @@
         "emailNotified": {
           "type": "boolean"
         },
+        "description": {
+          "type": "string",
+          "maxLength": 600,
+          "description": "Clear description of the cloned website or Android app."
+        },
+        "developerOrDomain": {
+          "type": "string",
+          "maxLength": 160,
+          "description": "Source website domain or Google Play developer."
+        },
+        "categoryOrType": {
+          "type": "string",
+          "maxLength": 100,
+          "description": "Detected category or application type."
+        },
+        "folderOrCategory": {
+          "type": "string",
+          "maxLength": 80,
+          "description": "Library folder or group chosen by the user."
+        },
+        "customNote": {
+          "type": "string",
+          "maxLength": 500,
+          "description": "User management notes for this cloned project."
+        },
+        "pinned": {
+          "type": "boolean",
+          "description": "Whether the project is pinned to the top of the library."
+        },
         "createdAt": {
           "type": "string",
           "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the latest metadata update."
         }
       },
       "required": [

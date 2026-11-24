@@ -8,6 +8,7 @@ interface CloudflarePagesContext {
   request: Request;
   env: {
     GEMINI_API_KEY?: string;
+    GOOGLE_API_KEY?: string;
   };
 }
 
@@ -41,7 +42,7 @@ export async function onRequestPost(context: CloudflarePagesContext): Promise<Re
     const updatedProject = await runRefinePipeline({
       project,
       instruction,
-      apiKey: context.env.GEMINI_API_KEY,
+      apiKey: context.env.GEMINI_API_KEY || context.env.GOOGLE_API_KEY,
     });
 
     const pkg = await buildPackageZipBytes(updatedProject, {

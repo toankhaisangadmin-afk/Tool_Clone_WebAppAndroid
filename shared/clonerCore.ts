@@ -782,12 +782,27 @@ function extractPlayStoreDetails(
 // Gemini Synthesis & Structured Extraction
 // ---------------------------------------------------------------------------
 
+function normalizeApiKey(raw?: string): string {
+  if (!raw) return '';
+  let trimmed = raw.trim();
+  if (
+    (trimmed.startsWith('"') && trimmed.endsWith('"')) ||
+    (trimmed.startsWith("'") && trimmed.endsWith("'"))
+  ) {
+    trimmed = trimmed.slice(1, -1).trim();
+  }
+  return trimmed;
+}
+
 function createAiClient(apiKey?: string): GoogleGenAI {
-  if (!apiKey) {
-    throw new Error('GEMINI_API_KEY chưa được cấu hình trên máy chủ.');
+  const cleanedKey = normalizeApiKey(apiKey);
+  if (!cleanedKey) {
+    throw new Error(
+      'GEMINI_API_KEY chưa được cấu hình ở môi trường Runtime của máy chủ. Trên Cloudflare Worker hãy thêm vào Settings → Variables and Secrets (không phải Build variables) rồi bấm Deploy; trên AI Studio hãy thêm vào Settings → Secrets.'
+    );
   }
   return new GoogleGenAI({
-    apiKey,
+    apiKey: cleanedKey,
     httpOptions: {
       headers: {
         'User-Agent': 'aistudio-build',
@@ -999,10 +1014,16 @@ export function slugifyModuleName(raw: string): string {
 
 export function formatGeminiError(err: unknown): { status: number; message: string } {
   const raw = err instanceof Error ? err.message : String(err);
+  if (raw.includes('GEMINI_API_KEY chưa được cấu hình')) {
+    return {
+      status: 500,
+      message: raw,
+    };
+  }
   if (
     raw.includes('nội bộ') ||
     raw.includes('localhost') ||
-    raw.includes('không hợp lệ') ||
+    (raw.includes('không hợp lệ') && !raw.includes('API_KEY_INVALID')) ||
     raw.includes('giao thức') ||
     raw.includes('Link CH Play') ||
     raw.includes('thông tin đăng nhập') ||
@@ -1013,10 +1034,23 @@ export function formatGeminiError(err: unknown): { status: number; message: stri
       message: raw,
     };
   }
-  if (raw.includes('API_KEY_INVALID') || raw.includes('PERMISSION_DENIED') || raw.includes('403')) {
+  if (raw.includes('API_KEY_INVALID') || raw.includes('API key not valid')) {
     return {
       status: 403,
-      message: 'API Key Gemini không hợp lệ hoặc chưa được cấu hình trong Settings > Secrets.',
+      message:
+        'GEMINI_API_KEY không hợp lệ. Vui lòng kiểm tra lại khóa lấy từ aistudio.google.com/api-keys (không dư dấu ngoặc kép hoặc khoảng trắng).',
+    };
+  }
+  if (raw.includes('PERMISSION_DENIED') || raw.includes('403')) {
+    return {
+      status: 403,
+      message: `API Key Gemini bị từ chối quyền (403). Nếu khóa đang đặt giới hạn HTTP Referrer/Website trên Google Cloud, hãy gỡ bỏ để dùng ở máy chủ backend. Chi tiết: ${raw.slice(0, 220)}`,
+    };
+  }
+  if (raw.includes('NOT_FOUND') || raw.includes('404')) {
+    return {
+      status: 502,
+      message: `Không tìm thấy model hoặc endpoint Gemini (404). Chi tiết: ${raw.slice(0, 220)}`,
     };
   }
   if (raw.includes('RESOURCE_EXHAUSTED') || raw.includes('429')) {

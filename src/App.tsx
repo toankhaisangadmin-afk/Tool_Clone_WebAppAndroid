@@ -29,6 +29,7 @@ import { SuperadminPanel } from './components/SuperadminPanel';
 import { inferTargetKind, TargetInputBar } from './components/TargetInputBar';
 import {
   auth,
+  deleteClonePackageRecord,
   isSuperAdminUser,
   recordClonePackageAndNotify,
   signInWithGmail,
@@ -41,8 +42,10 @@ import {
   subscribeMyAccessRequest,
   subscribeMyDownloadGrant,
   SUPERADMIN_EMAIL,
+  updateClonePackageDetails,
   type AccessRequestRecord,
   type AdminNotificationRecord,
+  type ClonePackageMetadataUpdate,
   type ClonePackageRecord,
   type DownloadGrantRecord,
 } from './lib/firebase';
@@ -399,6 +402,46 @@ export default function App() {
       }
       return next;
     });
+  };
+
+  const handleUpdateLibraryPackage = async (
+    packageId: string,
+    updates: ClonePackageMetadataUpdate
+  ) => {
+    setErrorMessage(null);
+    const hasBackendRecord = backendPackages.some((b) => b.packageId === packageId);
+    if (hasBackendRecord) {
+      await updateClonePackageDetails(packageId, updates);
+    }
+    setProjects((prev) =>
+      prev.map((p) => {
+        if (p.id !== packageId) return p;
+        return {
+          ...p,
+          updatedAt: new Date().toISOString(),
+          sourceMeta: {
+            ...p.sourceMeta,
+            title:
+              updates.title && updates.title.trim()
+                ? updates.title.trim()
+                : p.sourceMeta.title,
+            subtitle:
+              updates.description !== undefined
+                ? updates.description.trim()
+                : p.sourceMeta.subtitle,
+          },
+        };
+      })
+    );
+  };
+
+  const handleDeleteLibraryPackage = async (packageId: string) => {
+    setErrorMessage(null);
+    const hasBackendRecord = backendPackages.some((b) => b.packageId === packageId);
+    if (hasBackendRecord) {
+      await deleteClonePackageRecord(packageId);
+    }
+    handleDeleteProject(packageId);
   };
 
   const handleRefine = async (instruction: string) => {
@@ -802,6 +845,8 @@ export default function App() {
                 onDownloadPackageById={handleDownloadBackendPackageById}
                 onOpenLocalProject={handleSelectProject}
                 onStartNewClone={handleNewProject}
+                onUpdatePackage={handleUpdateLibraryPackage}
+                onDeletePackage={handleDeleteLibraryPackage}
                 onSubmitAccessRequest={(reason) =>
                   submitDownloadAccessRequest(currentUser, reason)
                 }

@@ -189,7 +189,37 @@ export interface ClonePackageRecord {
   fileCount: number;
   zipBytes: number;
   emailNotified: boolean;
+  description?: string;
+  developerOrDomain?: string;
+  categoryOrType?: string;
+  folderOrCategory?: string;
+  customNote?: string;
+  pinned?: boolean;
   createdAt?: Timestamp | null;
+  updatedAt?: Timestamp | null;
+}
+
+export interface ClonePackageMetadataUpdate {
+  title?: string;
+  description?: string;
+  folderOrCategory?: string;
+  customNote?: string;
+  pinned?: boolean;
+}
+
+function deriveClearDescription(project: CloneProject): string {
+  const candidates = [
+    project.sourceMeta.subtitle,
+    project.extractedData?.rawDescription,
+    project.blueprint?.architectureSummary,
+  ];
+  for (const c of candidates) {
+    const cleaned = (c || '').replace(/\s+/g, ' ').trim();
+    if (cleaned.length > 0) {
+      return cleaned.slice(0, 600);
+    }
+  }
+  return '';
 }
 
 export async function recordClonePackageAndNotify(params: {
@@ -204,20 +234,33 @@ export async function recordClonePackageAndNotify(params: {
   if (!email) return;
 
   const pkgPath = `clone_packages/${project.id}`;
+  const description = deriveClearDescription(project);
+  const developerOrDomain = (project.sourceMeta.developerOrDomain || '').trim().slice(0, 160);
+  const categoryOrType = (project.sourceMeta.categoryOrType || '').trim().slice(0, 100);
+  const defaultFolder =
+    project.sourceMeta.detectedKind === 'android' ? 'Android CH Play' : 'Web tổng hợp';
+
   try {
     await setDoc(doc(db, 'clone_packages', project.id), {
       packageId: project.id,
       ownerUid: user.uid,
       ownerEmail: email,
-      title: project.sourceMeta.title.slice(0, 180),
-      sourceUrl: project.sourceMeta.sourceUrl.slice(0, 500),
+      title: project.sourceMeta.title.trim().slice(0, 180) || project.integrationModuleSlug,
+      sourceUrl: project.sourceMeta.sourceUrl.trim().slice(0, 500),
       detectedKind: project.sourceMeta.detectedKind,
       outputStack: project.outputStack,
       moduleSlug: project.integrationModuleSlug.slice(0, 64),
       fileCount: project.files.length,
       zipBytes,
       emailNotified: emailStatus === 'sent',
+      description,
+      developerOrDomain,
+      categoryOrType,
+      folderOrCategory: defaultFolder,
+      customNote: '',
+      pinned: false,
       createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
     });
   } catch (err) {
     handleFirestoreError(err, OperationType.CREATE, pkgPath);
@@ -507,5 +550,50 @@ export async function markAdminNotificationRead(notifId: string): Promise<void> 
     });
   } catch (err) {
     handleFirestoreError(err, OperationType.UPDATE, path);
+  }
+}
+
+export async function updateClonePackageDetails(
+  packageId: string,
+  updates: ClonePackageMetadataUpdate
+): Promise<void> {
+  const path = `clone_packages/${packageId}`;
+  const payload: Record<string, unknown> = {
+    updatedAt: serverTimestamp(),
+  };
+
+  if (updates.title !== undefined) {
+    const trimmedTitle = updates.title.trim().slice(0, 180);
+    if (!trimmedTitle) {
+      throw new Error('Tên dự án không được để trống.');
+    }
+    payload.title = trimmedTitle;
+  }
+  if (updates.description !== undefined) {
+    payload.description = updates.description.trim().slice(0, 600);
+  }
+  if (updates.folderOrCategory !== undefined) {
+    payload.folderOrCategory = updates.folderOrCategory.trim().slice(0, 80);
+  }
+  if (updates.customNote !== undefined) {
+    payload.customNote = updates.customNote.trim().slice(0, 500);
+  }
+  if (updates.pinned !== undefined) {
+    payload.pinned = Boolean(updates.pinned);
+  }
+
+  try {
+    await updateDoc(doc(db, 'clone_packages', packageId), payload);
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, path);
+  }
+}
+
+export async function deleteClonePackageRecord(packageId: string): Promise<void> {
+  const path = `clone_packages/${packageId}`;
+  try {
+    await deleteDoc(doc(db, 'clone_packages', packageId));
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, path);
   }
 }

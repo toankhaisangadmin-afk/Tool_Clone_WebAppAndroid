@@ -1,0 +1,6 @@
+{
+  "name": "Repokit",
+  "description": "Công cụ phân tích và clone dự án web từ đường dẫn URL hoặc ứng dụng Android từ Google Play (CH Play) kèm mã nguồn đầy đủ và bản xem trước trực tiếp.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

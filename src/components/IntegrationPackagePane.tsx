@@ -400,6 +400,45 @@ export const IntegrationPackagePane: React.FC<IntegrationPackagePaneProps> = ({
             </div>
           </div>
         </div>
+
+        {extracted?.extractionEvidence && (
+          <div className="mt-5 border-t border-slate-100 pt-4 dark:border-slate-800">
+            <div className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+              Bằng chứng phân tích kỹ thuật &amp; giới hạn nguồn
+            </div>
+            <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-slate-600 tabular-nums dark:text-slate-400">
+              <span>
+                Framework:{' '}
+                <strong className="font-medium text-slate-900 dark:text-slate-100">
+                  {extracted.extractionEvidence.frameworkHints.length > 0
+                    ? extracted.extractionEvidence.frameworkHints.join(', ')
+                    : 'HTML / Chuẩn web'}
+                </strong>
+              </span>
+              <span aria-hidden="true">·</span>
+              <span>{extracted.extractionEvidence.scriptsDetected} script</span>
+              <span aria-hidden="true">·</span>
+              <span>{extracted.extractionEvidence.stylesheetsInspected} stylesheet đã đọc</span>
+              <span aria-hidden="true">·</span>
+              <span>{extracted.extractionEvidence.sourceMapFilesFound} source-map</span>
+              <span aria-hidden="true">·</span>
+              <span>{extracted.extractionEvidence.discoveredRoutes.length} route nội bộ</span>
+            </div>
+            {extracted.extractionEvidence.recoveredSourcePaths.length > 0 && (
+              <div className="mt-2 font-mono text-[11px] text-slate-500 dark:text-slate-400">
+                Module khôi phục từ source-map:{' '}
+                {extracted.extractionEvidence.recoveredSourcePaths.slice(0, 6).join(', ')}
+              </div>
+            )}
+            {extracted.extractionEvidence.limitations.length > 0 && (
+              <ul className="mt-2 list-disc space-y-1 pl-4 text-[11px] text-amber-700 dark:text-amber-400">
+                {extracted.extractionEvidence.limitations.map((lim, idx) => (
+                  <li key={idx}>{lim}</li>
+                ))}
+              </ul>
+            )}
+          </div>
+        )}
       </section>
 
       {/* Package Tree & Integration Guide Preview */}

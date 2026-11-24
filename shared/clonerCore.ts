@@ -148,6 +148,56 @@ export async function safeFetchHtml(
   throw new Error('Quá nhiều chuyển hướng (redirect) từ đường dẫn mục tiêu.');
 }
 
+async function safeFetchSmallTextAsset(
+  initialUrl: string,
+  maxBytes = 180_000,
+  extraValidator?: HostSafetyValidator
+): Promise<string | null> {
+  try {
+    const safeUrl = await assertBasicSafeUrl(initialUrl, extraValidator);
+    const res = await fetch(safeUrl.toString(), {
+      method: 'GET',
+      redirect: 'follow',
+      signal: AbortSignal.timeout(4500),
+      headers: {
+        'User-Agent':
+          'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
+        Accept: 'text/css,application/javascript,application/json,text/plain,*/*;q=0.8',
+      },
+    });
+    if (!res.ok) return null;
+    const finalParsed = await assertBasicSafeUrl(res.url || safeUrl.toString(), extraValidator);
+    if (!finalParsed) return null;
+
+    const reader = res.body?.getReader();
+    if (!reader) return null;
+    const chunks: Uint8Array[] = [];
+    let total = 0;
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (value) {
+        total += value.byteLength;
+        if (total > maxBytes) {
+          chunks.push(value.subarray(0, value.byteLength - (total - maxBytes)));
+          await reader.cancel().catch(() => {});
+          break;
+        }
+        chunks.push(value);
+      }
+    }
+    const decoder = new TextDecoder('utf-8');
+    let text = '';
+    for (const chunk of chunks) {
+      text += decoder.decode(chunk, { stream: true });
+    }
+    text += decoder.decode();
+    return text;
+  } catch {
+    return null;
+  }
+}
+
 // ---------------------------------------------------------------------------
 // Target Parsing & Full Data Extraction
 // ---------------------------------------------------------------------------
@@ -239,6 +289,13 @@ interface ScrapedWebInfo {
   jsonLdSummary: string[];
   sections: Array<{ heading: string; summary: string }>;
   textExcerpt: string;
+  scriptUrls: string[];
+  stylesheetUrls: string[];
+  manifestUrl?: string;
+  importMapText?: string;
+  hydrationSummary: string;
+  frameworkHints: string[];
+  discoveredRoutes: string[];
 }
 
 function extractWebDetails(html: string, finalUrl: string, status: number): ScrapedWebInfo {
@@ -259,6 +316,11 @@ function extractWebDetails(html: string, finalUrl: string, status: number): Scra
       jsonLdSummary: [],
       sections: [],
       textExcerpt: '',
+      scriptUrls: [],
+      stylesheetUrls: [],
+      hydrationSummary: '',
+      frameworkHints: [],
+      discoveredRoutes: [],
     };
   }
 
@@ -394,6 +456,66 @@ function extractWebDetails(html: string, finalUrl: string, status: number): Scra
     }
   });
 
+  // REA-inspired technical bundle & hydration discovery (before stripping scripts/styles)
+  const scriptUrls = Array.from(
+    new Set(
+      $('script[src]')
+        .map((_, el) => resolveSafeUrl($(el).attr('src')))
+        .get()
+        .filter((u): u is string => Boolean(u))
+    )
+  ).slice(0, 16);
+
+  const stylesheetUrls = Array.from(
+    new Set(
+      $('link[rel="stylesheet"]')
+        .map((_, el) => resolveSafeUrl($(el).attr('href')))
+        .get()
+        .filter((u): u is string => Boolean(u))
+    )
+  ).slice(0, 6);
+
+  const manifestUrl = resolveSafeUrl($('link[rel="manifest"]').attr('href'));
+  const importMapText = $('script[type="importmap"]').first().text().trim().slice(0, 2000) || undefined;
+
+  const nextDataRaw = $('script#__NEXT_DATA__').first().text().trim();
+  const nuxtMatch = html.match(/window\.__NUXT__\s*=\s*(\{[\s\S]{0,1600})/);
+  const hydrationParts: string[] = [];
+  if (nextDataRaw) {
+    hydrationParts.push(`__NEXT_DATA__: ${nextDataRaw.slice(0, 2200)}`);
+  }
+  if (nuxtMatch?.[1]) {
+    hydrationParts.push(`__NUXT__: ${nuxtMatch[1].slice(0, 1200)}`);
+  }
+
+  const frameworkHints = new Set<string>();
+  if (nextDataRaw || html.includes('/_next/')) frameworkHints.add('Next.js');
+  if (nuxtMatch || html.includes('/_nuxt/')) frameworkHints.add('Nuxt');
+  if (html.includes('data-reactroot') || nextDataRaw || scriptUrls.some((s) => /react/i.test(s))) {
+    frameworkHints.add('React');
+  }
+  if (scriptUrls.some((s) => /assets\/index-|\.vite/i.test(s))) frameworkHints.add('Vite');
+  if (html.includes('astro-island')) frameworkHints.add('Astro');
+  if (html.includes('wp-content')) frameworkHints.add('WordPress');
+  if (styleText.includes('--tw-') || html.includes('tailwind')) frameworkHints.add('Tailwind CSS');
+  if (importMapText) frameworkHints.add('ES Import Map');
+
+  const routeSet = new Set<string>();
+  $('a[href]').each((_, el) => {
+    const rawHref = $(el).attr('href');
+    if (!rawHref || rawHref.startsWith('#') || rawHref.startsWith('mailto:') || rawHref.startsWith('tel:')) {
+      return;
+    }
+    try {
+      const resolved = new URL(rawHref, baseUrl);
+      if (resolved.origin === baseUrl.origin && resolved.pathname && resolved.pathname !== '/') {
+        routeSet.add(resolved.pathname);
+      }
+    } catch {
+      // ignore invalid link
+    }
+  });
+
   $('script, style, noscript, svg').remove();
   const textExcerpt = $('body').text().replace(/\s+/g, ' ').trim().slice(0, 6500);
 
@@ -414,6 +536,155 @@ function extractWebDetails(html: string, finalUrl: string, status: number): Scra
     jsonLdSummary,
     sections,
     textExcerpt,
+    scriptUrls,
+    stylesheetUrls,
+    manifestUrl,
+    importMapText,
+    hydrationSummary: hydrationParts.join('\n').slice(0, 2600),
+    frameworkHints: Array.from(frameworkHints),
+    discoveredRoutes: Array.from(routeSet).slice(0, 20),
+  };
+}
+
+interface TechnicalBundleInspection {
+  extraColors: string[];
+  extraFonts: string[];
+  cssVariables: Record<string, string>;
+  stylesheetsInspected: number;
+  sourceMapFilesFound: number;
+  recoveredSourcePaths: string[];
+  manifestSummary: string;
+  limitations: string[];
+}
+
+async function inspectWebTechnicalBundle(
+  webInfo: ScrapedWebInfo,
+  baseUrlStr: string,
+  extraValidator?: HostSafetyValidator
+): Promise<TechnicalBundleInspection> {
+  const baseOrigin = new URL(baseUrlStr).origin;
+  const cssVariables: Record<string, string> = {};
+  const extraColors = new Set<string>();
+  const extraFonts = new Set<string>();
+  const recoveredSourcePaths = new Set<string>();
+  const limitations: string[] = [];
+  let stylesheetsInspected = 0;
+  let sourceMapFilesFound = 0;
+  let manifestSummary = '';
+
+  // 1. Inspect up to 2 same-origin stylesheets for real design tokens & CSS vars
+  const sameOriginCss = webInfo.stylesheetUrls
+    .filter((u) => {
+      try {
+        return new URL(u).origin === baseOrigin;
+      } catch {
+        return false;
+      }
+    })
+    .slice(0, 2);
+
+  for (const cssUrl of sameOriginCss) {
+    const cssText = await safeFetchSmallTextAsset(cssUrl, 160_000, extraValidator);
+    if (!cssText) continue;
+    stylesheetsInspected += 1;
+
+    for (const m of cssText.matchAll(/(--[a-zA-Z0-9_-]{2,40})\s*:\s*([^;}{]{1,80});/g)) {
+      if (Object.keys(cssVariables).length < 24) {
+        cssVariables[m[1]] = m[2].trim();
+      }
+    }
+    for (const m of cssText.matchAll(/#[0-9a-fA-F]{6}\b/g)) {
+      const hex = m[0].toUpperCase();
+      if (hex !== '#FFFFFF' && hex !== '#000000' && extraColors.size < 10) {
+        extraColors.add(hex);
+      }
+    }
+    for (const m of cssText.matchAll(/font-family\s*:\s*([^;}{]{3,90})/gi)) {
+      const firstFam = m[1].split(',')[0]?.replace(/["']/g, '').trim();
+      if (firstFam && !/^(inherit|initial|sans-serif|serif|monospace|system-ui)$/i.test(firstFam)) {
+        extraFonts.add(firstFam);
+      }
+    }
+  }
+
+  // 2. Check Web App Manifest if present
+  if (webInfo.manifestUrl) {
+    const manifestText = await safeFetchSmallTextAsset(webInfo.manifestUrl, 40_000, extraValidator);
+    if (manifestText) {
+      manifestSummary = manifestText.slice(0, 800);
+      try {
+        const parsed = JSON.parse(manifestText) as { theme_color?: string; background_color?: string };
+        if (parsed.theme_color && /^#[0-9a-fA-F]{6}$/.test(parsed.theme_color)) {
+          extraColors.add(parsed.theme_color.toUpperCase());
+        }
+        if (parsed.background_color && /^#[0-9a-fA-F]{6}$/.test(parsed.background_color)) {
+          extraColors.add(parsed.background_color.toUpperCase());
+        }
+      } catch {
+        // ignore non-json manifest
+      }
+    }
+  }
+
+  // 3. REA-inspired source-map discovery on up to 2 same-origin JS bundles
+  const sameOriginScripts = webInfo.scriptUrls
+    .filter((u) => {
+      try {
+        return new URL(u).origin === baseOrigin;
+      } catch {
+        return false;
+      }
+    })
+    .slice(0, 2);
+
+  for (const scriptUrl of sameOriginScripts) {
+    const jsHead = await safeFetchSmallTextAsset(scriptUrl, 120_000, extraValidator);
+    if (!jsHead) continue;
+    const mapMatch = jsHead.match(/[#@]\s*sourceMappingURL=([^\s*]+)/);
+    let mapUrl: string | null = null;
+    if (mapMatch?.[1] && !mapMatch[1].startsWith('data:')) {
+      try {
+        mapUrl = new URL(mapMatch[1].trim(), scriptUrl).toString();
+      } catch {
+        mapUrl = null;
+      }
+    } else if (scriptUrl.endsWith('.js') || scriptUrl.endsWith('.mjs')) {
+      mapUrl = `${scriptUrl}.map`;
+    }
+
+    if (mapUrl) {
+      const mapText = await safeFetchSmallTextAsset(mapUrl, 220_000, extraValidator);
+      if (mapText && mapText.includes('"sources"')) {
+        sourceMapFilesFound += 1;
+        const srcArrayMatch = mapText.match(/"sources"\s*:\s*\[([^\]]{1,6000})\]/);
+        if (srcArrayMatch?.[1]) {
+          for (const item of srcArrayMatch[1].matchAll(/"([^"]{2,140})"/g)) {
+            const p = item[1].replace(/^(\.\.\/)+|^webpack:\/\/\/?/, '');
+            if (!p.includes('node_modules') && recoveredSourcePaths.size < 25) {
+              recoveredSourcePaths.add(p);
+            }
+          }
+        }
+      }
+    }
+  }
+
+  if (sourceMapFilesFound === 0 && webInfo.scriptUrls.length > 0) {
+    limitations.push('Trang đích không công khai source-map (.map); cấu trúc module được suy luận từ DOM và bundle.');
+  }
+  if (webInfo.textExcerpt.length < 300) {
+    limitations.push('Nội dung HTML tĩnh hạn chế (SPA render phía client); đã bổ sung tìm kiếm tăng cường.');
+  }
+
+  return {
+    extraColors: Array.from(extraColors),
+    extraFonts: Array.from(extraFonts).slice(0, 6),
+    cssVariables,
+    stylesheetsInspected,
+    sourceMapFilesFound,
+    recoveredSourcePaths: Array.from(recoveredSourcePaths),
+    manifestSummary,
+    limitations,
   };
 }
 
@@ -813,11 +1084,16 @@ export async function runClonePipeline(params: {
 
   if (parsed.kind === 'web') {
     let webInfo: ScrapedWebInfo | null = null;
+    let techBundle: TechnicalBundleInspection | null = null;
     try {
       const fetched = await safeFetchHtml(parsed.normalizedUrl, extraHostValidator);
       webInfo = extractWebDetails(fetched.html, fetched.finalUrl, fetched.status);
       iconUrl = webInfo.iconUrl;
       extractedColors = webInfo.extractedColors;
+      techBundle = await inspectWebTechnicalBundle(webInfo, fetched.finalUrl, extraHostValidator);
+      if (techBundle.extraColors.length > 0) {
+        extractedColors = Array.from(new Set([...extractedColors, ...techBundle.extraColors])).slice(0, 8);
+      }
     } catch (fetchErr) {
       const msg = fetchErr instanceof Error ? fetchErr.message : String(fetchErr);
       if (msg.includes('nội bộ') || msg.includes('localhost') || msg.includes('giao thức')) {
@@ -833,6 +1109,10 @@ export async function runClonePipeline(params: {
       groundedInfo = await fetchGroundedResearch(ai, parsed.normalizedUrl);
     }
 
+    const mergedFonts = Array.from(
+      new Set([...(webInfo?.fonts || []), ...(techBundle?.extraFonts || [])])
+    ).slice(0, 8);
+
     baseExtractedData = {
       rawTitle: webInfo?.title || parsed.normalizedUrl,
       rawDescription: webInfo?.description || '',
@@ -844,19 +1124,36 @@ export async function runClonePipeline(params: {
       structuredItems: [],
       mediaUrls: webInfo?.mediaUrls || [],
       jsonLdSummary: webInfo?.jsonLdSummary || [],
-      fonts: webInfo?.fonts || [],
+      fonts: mergedFonts,
       rawTextPreview: webInfo?.textExcerpt || groundedInfo.slice(0, 3000),
+      extractionEvidence: {
+        frameworkHints: webInfo?.frameworkHints || [],
+        stylesheetsInspected: techBundle?.stylesheetsInspected || 0,
+        scriptsDetected: webInfo?.scriptUrls.length || 0,
+        sourceMapFilesFound: techBundle?.sourceMapFilesFound || 0,
+        recoveredSourcePaths: techBundle?.recoveredSourcePaths || [],
+        discoveredRoutes: webInfo?.discoveredRoutes || [],
+        hasImportMap: Boolean(webInfo?.importMapText),
+        hasHydrationData: Boolean(webInfo?.hydrationSummary),
+        cssVariables: techBundle?.cssVariables || {},
+        limitations: techBundle?.limitations || [],
+      },
     };
 
     scrapedSummary = `TARGET TYPE: WEB PROJECT
 URL: ${webInfo?.finalUrl || parsed.normalizedUrl}
 TITLE: ${webInfo?.title || parsed.normalizedUrl}
 DESCRIPTION: ${webInfo?.description || 'N/A'}
+FRAMEWORKS & RUNTIME DETECTED: ${webInfo?.frameworkHints.join(', ') || 'Unknown'}
+DISCOVERED ROUTES: ${webInfo?.discoveredRoutes.join(' | ') || 'N/A'}
+RECOVERED SOURCE-MAP MODULES: ${techBundle?.recoveredSourcePaths.join(', ') || 'None public'}
 NAV ITEMS: ${webInfo?.navItems.map((n) => n.label).join(' | ') || 'N/A'}
 HEADINGS: ${webInfo?.headings.join(' | ') || 'N/A'}
 BUTTONS / CTAs: ${webInfo?.buttons.join(' | ') || 'N/A'}
-DETECTED HEX COLORS: ${webInfo?.extractedColors.join(', ') || 'N/A'}
-DETECTED FONTS: ${webInfo?.fonts.join(', ') || 'N/A'}
+DETECTED HEX COLORS: ${extractedColors.join(', ') || 'N/A'}
+DETECTED CSS VARIABLES: ${JSON.stringify(techBundle?.cssVariables || {})}
+DETECTED FONTS: ${mergedFonts.join(', ') || 'N/A'}
+HYDRATION / MANIFEST DATA: ${webInfo?.hydrationSummary || techBundle?.manifestSummary || 'N/A'}
 EXTRACTED SECTIONS: ${JSON.stringify(webInfo?.sections || [])}
 PAGE TEXT EXCERPT:
 ${webInfo?.textExcerpt || 'N/A'}

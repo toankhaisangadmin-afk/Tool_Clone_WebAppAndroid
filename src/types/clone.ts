@@ -60,6 +60,19 @@ export interface ExtractedDataItem {
   imageUrl?: string;
 }
 
+export interface ExtractionEvidenceMeta {
+  frameworkHints: string[];
+  stylesheetsInspected: number;
+  scriptsDetected: number;
+  sourceMapFilesFound: number;
+  recoveredSourcePaths: string[];
+  discoveredRoutes: string[];
+  hasImportMap: boolean;
+  hasHydrationData: boolean;
+  cssVariables: Record<string, string>;
+  limitations: string[];
+}
+
 export interface ExtractedDataBundle {
   rawTitle: string;
   rawDescription: string;
@@ -73,6 +86,7 @@ export interface ExtractedDataBundle {
   jsonLdSummary: string[];
   fonts: string[];
   rawTextPreview: string;
+  extractionEvidence?: ExtractionEvidenceMeta;
 }
 
 export interface CloneProject {

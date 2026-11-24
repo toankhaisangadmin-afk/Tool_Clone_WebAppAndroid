@@ -21,6 +21,7 @@ import {
 import { BlueprintPane } from './components/BlueprintPane';
 import { CodeExplorer } from './components/CodeExplorer';
 import { IntegrationPackagePane } from './components/IntegrationPackagePane';
+import { PackageLibraryView } from './components/PackageLibraryView';
 import { PreviewPane } from './components/PreviewPane';
 import { Sidebar } from './components/Sidebar';
 import { SourceMetaStrip } from './components/SourceMetaStrip';
@@ -94,6 +95,7 @@ export default function App() {
   const [authReady, setAuthReady] = useState(false);
   const [isSigningIn, setIsSigningIn] = useState(false);
   const [showAdminView, setShowAdminView] = useState(false);
+  const [showLibraryView, setShowLibraryView] = useState(false);
 
   const [myGrant, setMyGrant] = useState<DownloadGrantRecord | null>(null);
   const [myAccessRequest, setMyAccessRequest] = useState<AccessRequestRecord | null>(null);
@@ -153,6 +155,7 @@ export default function App() {
       setAuthReady(true);
       if (!user) {
         setShowAdminView(false);
+        setShowLibraryView(false);
         setMyGrant(null);
         setMyAccessRequest(null);
         setAllGrants([]);
@@ -278,6 +281,7 @@ export default function App() {
     setErrorMessage(null);
     setStatusBanner(null);
     setShowAdminView(false);
+    setShowLibraryView(false);
     setIsCloning(true);
     setProgressStep('Đang thu thập cấu trúc & dữ liệu từ nguồn...');
 
@@ -362,6 +366,7 @@ export default function App() {
     const found = projects.find((p) => p.id === id);
     if (!found) return;
     setShowAdminView(false);
+    setShowLibraryView(false);
     setActiveProjectId(id);
     setTarget(found.inputTarget);
     setMode(found.sourceMeta.detectedKind);
@@ -371,11 +376,18 @@ export default function App() {
 
   const handleNewProject = () => {
     setShowAdminView(false);
+    setShowLibraryView(false);
     setActiveProjectId(null);
     setTarget('');
     setCustomNotes('');
     setMode('auto');
     setOutputStack('react-tailwind');
+    setErrorMessage(null);
+  };
+
+  const handleOpenLibrary = () => {
+    setShowAdminView(false);
+    setShowLibraryView(true);
     setErrorMessage(null);
   };
 
@@ -580,6 +592,9 @@ export default function App() {
         onNewProject={handleNewProject}
         onDeleteProject={handleDeleteProject}
         onSelectPreset={handleSelectPreset}
+        onOpenLibrary={handleOpenLibrary}
+        isLibraryOpen={showLibraryView && !showAdminView}
+        libraryCount={Math.max(backendPackages.length, projects.length)}
         mobileOpen={mobileSidebarOpen}
         onCloseMobile={() => setMobileSidebarOpen(false)}
       />
@@ -608,6 +623,8 @@ export default function App() {
               <span className="truncate font-medium text-slate-900 dark:text-slate-100">
                 {showAdminView
                   ? 'Quản trị Superadmin'
+                  : showLibraryView
+                  ? 'Thư viện gói đã đóng gói'
                   : activeProject
                   ? activeProject.sourceMeta.title
                   : 'Dự án clone mới'}
@@ -673,7 +690,7 @@ export default function App() {
               <LogOut className="h-4 w-4" />
             </button>
 
-            {activeProject && !showAdminView && (
+            {activeProject && !showAdminView && !showLibraryView && (
               <button
                 type="button"
                 onClick={handleExportZip}
@@ -702,7 +719,7 @@ export default function App() {
         </header>
 
         {/* Target Input Bar */}
-        {!showAdminView && (
+        {!showAdminView && !showLibraryView && (
           <TargetInputBar
             target={target}
             onTargetChange={setTarget}
@@ -772,6 +789,22 @@ export default function App() {
                 notifications={adminNotifications}
                 backendPackages={backendPackages}
                 onDownloadBackendPackageById={handleDownloadBackendPackageById}
+              />
+            </div>
+          ) : showLibraryView ? (
+            <div className="mx-auto max-w-6xl p-4 sm:p-6">
+              <PackageLibraryView
+                backendPackages={backendPackages}
+                localProjects={projects}
+                canDownload={canDownload}
+                userEmail={currentUser.email}
+                myAccessRequest={myAccessRequest}
+                onDownloadPackageById={handleDownloadBackendPackageById}
+                onOpenLocalProject={handleSelectProject}
+                onStartNewClone={handleNewProject}
+                onSubmitAccessRequest={(reason) =>
+                  submitDownloadAccessRequest(currentUser, reason)
+                }
               />
             </div>
           ) : isCloning ? (

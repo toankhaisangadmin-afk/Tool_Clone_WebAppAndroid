@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import {
+  Archive,
   Plus,
   Search,
   Trash2,
@@ -16,6 +17,9 @@ interface SidebarProps {
   onNewProject: () => void;
   onDeleteProject: (id: string) => void;
   onSelectPreset: (target: string, mode: 'web' | 'android') => void;
+  onOpenLibrary: () => void;
+  isLibraryOpen: boolean;
+  libraryCount: number;
   mobileOpen: boolean;
   onCloseMobile: () => void;
 }
@@ -59,6 +63,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onNewProject,
   onDeleteProject,
   onSelectPreset,
+  onOpenLibrary,
+  isLibraryOpen,
+  libraryCount,
   mobileOpen,
   onCloseMobile,
 }) => {
@@ -96,7 +103,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
         </button>
       </div>
 
-      <div className="p-4">
+      <div className="space-y-2 p-4">
         <button
           type="button"
           onClick={() => {
@@ -107,6 +114,27 @@ export const Sidebar: React.FC<SidebarProps> = ({
         >
           <Plus className="h-4 w-4 shrink-0" />
           <span>Dự án clone mới</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => {
+            onOpenLibrary();
+            onCloseMobile();
+          }}
+          className={`flex w-full items-center justify-between rounded-lg border px-3.5 py-2 text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+            isLibraryOpen
+              ? 'border-blue-600 bg-blue-50 text-blue-700 dark:border-blue-500 dark:bg-blue-950/40 dark:text-blue-300'
+              : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-100 dark:border-slate-800 dark:bg-slate-950 dark:text-slate-200 dark:hover:bg-slate-800'
+          }`}
+        >
+          <span className="flex items-center gap-2">
+            <Archive className="h-3.5 w-3.5 shrink-0" />
+            <span>Thư viện gói (.zip)</span>
+          </span>
+          <span className="font-mono tabular-nums text-[11px] opacity-80">
+            {libraryCount}
+          </span>
         </button>
       </div>
 

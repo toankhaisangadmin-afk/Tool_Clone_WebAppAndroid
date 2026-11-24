@@ -315,37 +315,43 @@ export const ${componentName}: React.FC<${componentName}Props> = ({
 export default ${componentName};
 `;
 
-  const guideMd = `# Hướng dẫn tích hợp module "${project.sourceMeta.title}" vào Google AI Studio
+  const guideMd = `# Hướng dẫn tích hợp & triển khai "${project.sourceMeta.title}"
 
-Gói cài đặt này được đóng gói từ backend theo chuẩn **module độc lập chống xung đột** để bạn chèn trực tiếp vào một dự án React + Vite + Tailwind CSS đang viết trong Google AI Studio mà không làm hỏng giao diện hay logic sẵn có.
+Gói cài đặt này được đóng gói hoàn chỉnh từ backend Repokit với **2 phương án sử dụng**:
 
-## 1. Cấu trúc gói tải về
-- \`aistudio-module.json\`: Tệp khai báo định danh module, CSS scope và tiền tố lưu trữ.
-- \`src/modules/${slug}/index.tsx\`: Component cổng vào chính \`<${componentName} />\`.
-- \`src/modules/${slug}/EmbedFrame.tsx\`: Chế độ nhúng cách ly hoàn toàn qua \`iframe\` (\`sandbox="allow-scripts"\`).
-- \`src/modules/${slug}/NativeModuleView.tsx\`: Chế độ render React trực tiếp dùng dữ liệu thật từ \`extracted-data.json\`.
-- \`src/modules/${slug}/module.css\`: Bộ CSS đã khóa phạm vi trong \`[data-repokit-scope="${slug}"]\`.
-- \`src/modules/${slug}/storage.ts\`: Bộ lưu trữ \`localStorage\` dùng tiền tố \`repokit_${safeId}_\`.
-- \`src/modules/${slug}/data/extracted-data.json\`: Toàn bộ dữ liệu trích xuất từ nguồn gốc.
-- \`standalone-project/\`: Toàn bộ mã nguồn dự án độc lập (Web Vite/HTML hoặc Android Kotlin).
-- \`AISTUDIO_PROMPT.txt\`: Câu lệnh mẫu để dán trực tiếp vào khung chat AI Studio.
+---
 
-## 2. Cơ chế chống xung đột (Conflict-Free Guarantees)
-1. **Không ghi đè tệp gốc**: Toàn bộ mã tích hợp nằm gọn trong \`src/modules/${slug}/\`, không chạm vào \`src/App.tsx\`, \`src/index.css\` hay \`package.json\`.
-2. **Cách ly CSS tuyệt đối**:
-   - Ở chế độ \`mode="embed"\`, module chạy bên trong \`iframe\` riêng biệt nên 100% không xung đột Tailwind, font chữ hay reset CSS.
-   - Ở chế độ \`mode="native"\`, mọi quy tắc CSS đều giới hạn trong \`[data-repokit-scope="${slug}"]\`.
-3. **Cách ly State & Storage**: Mọi khóa lưu trình duyệt đều gắn tiền tố \`repokit_${safeId}_\`.
+## Phương án A — Chuyển thẳng vào AI Studio để Publish hoặc đẩy GitHub → Cloudflare Pages
 
-## 3. Ba bước tích hợp nhanh vào dự án AI Studio của bạn
-1. Giải nén file \`.zip\` và chép thư mục \`src/modules/${slug}/\` vào thư mục \`src/\` trong dự án AI Studio đích.
-2. Trong component hoặc trang bạn muốn hiển thị, thêm:
+Thư mục \`standalone-project/\` trong gói \`.zip\` đã được chuẩn hóa đầy đủ cấu hình (\`package.json\`, \`vite.config.ts\`, \`tsconfig.json\`, \`metadata.json\`, \`wrangler.toml\`, \`.node-version\`).
+
+1. **Chạy & Publish trực tiếp trong Google AI Studio**:
+   - Tạo dự án trống trong Google AI Studio (React + Vite) và nạp toàn bộ các tệp trong thư mục \`standalone-project/\`.
+   - Kiểm tra bản xem trước hoạt động bình thường rồi bấm **Share / Publish** ngay trên AI Studio.
+2. **Đẩy lên GitHub → Deploy tự động lên Cloudflare Pages**:
+   - Đưa mã nguồn trong \`standalone-project/\` lên repository GitHub của bạn (\`git init && git add . && git commit -m "init" && git push\`).
+   - Vào **Cloudflare Dashboard → Workers & Pages → Create → Connect to Git** → chọn repo vừa đẩy.
+   - Thiết lập Build:
+     - **Framework preset**: \`Vite\`
+     - **Build command**: \`npm run build\`
+     - **Build output directory**: \`dist\`
+     - Node.js \`22\` được nhận tự động qua tệp \`.node-version\`, cấu hình Cloudflare nằm sẵn trong \`wrangler.toml\`.
+
+---
+
+## Phương án B — Tích hợp không xung đột vào dự án AI Studio đang viết sẵn
+
+1. Giải nén và chỉ chép thư mục \`src/modules/${slug}/\` vào \`src/\` của dự án AI Studio đích (không ghi đè \`src/App.tsx\`, \`src/index.css\` hay \`package.json\`).
+2. Gắn vào trang hoặc tab bất kỳ:
    \`\`\`tsx
    import { ${componentName} } from './modules/${slug}';
 
    <${componentName} mode="${defaultMode}" height={680} />
    \`\`\`
-3. Mở tệp \`AISTUDIO_PROMPT.txt\` và dán vào khung chat của dự án AI Studio đích nếu muốn AI tự động nối route/tab cho bạn.
+3. Cơ chế chống xung đột đã bật sẵn:
+   - \`mode="embed"\` chạy cô lập trong \`iframe\` (\`EmbedFrame.tsx\`).
+   - \`mode="native"\` khóa CSS trong \`[data-repokit-scope="${slug}"]\` và dùng tiền tố lưu trữ \`repokit_${safeId}_\`.
+4. Hoặc mở \`AISTUDIO_PROMPT.txt\` dán thẳng vào khung chat AI Studio đích để AI tự động nối module.
 `;
 
   const promptTxt = buildIntegrationPrompt(project, options);
@@ -388,12 +394,12 @@ Gói cài đặt này được đóng gói từ backend theo chuẩn **module đ
     },
     {
       path: `src/modules/${slug}/data/extracted-data.json`,
-      description: 'Toàn bộ dữ liệu, nội dung, media URL và design tokens trích xuất',
+      description: 'Toàn bộ dữ liệu, nội dung, media URL, bằng chứng kỹ thuật & design tokens',
       content: JSON.stringify(extractedPayload, null, 2),
     },
     {
       path: 'AISTUDIO_INTEGRATION_GUIDE.md',
-      description: 'Hướng dẫn từng bước tích hợp vào dự án AI Studio hiện có',
+      description: 'Hướng dẫn đầy đủ AI Studio Publish, GitHub -> Cloudflare & tích hợp module',
       content: guideMd,
     },
     {
@@ -402,6 +408,196 @@ Gói cài đặt này được đóng gói từ backend theo chuẩn **module đ
       content: promptTxt,
     },
   ];
+}
+
+function buildStandaloneBoilerplateFiles(
+  project: CloneProject,
+  slug: string,
+  existingPaths: Set<string>
+): Array<{ path: string; content: string }> {
+  const extras: Array<{ path: string; content: string }> = [];
+  const addIfMissing = (relPath: string, content: string) => {
+    if (!existingPaths.has(relPath.toLowerCase())) {
+      extras.push({ path: relPath, content });
+      existingPaths.add(relPath.toLowerCase());
+    }
+  };
+
+  const titleSafe = project.sourceMeta.title || slug;
+  const descSafe =
+    project.sourceMeta.subtitle ||
+    project.extractedData?.rawDescription ||
+    `Ứng dụng ${titleSafe} được đóng gói từ Repokit.`;
+
+  addIfMissing(
+    'metadata.json',
+    JSON.stringify(
+      {
+        name: titleSafe.slice(0, 80),
+        description: descSafe.slice(0, 220),
+        requestFramePermissions: [],
+      },
+      null,
+      2
+    )
+  );
+
+  addIfMissing('wrangler.toml', `name = "${slug}"\ncompatibility_date = "2025-03-01"\npages_build_output_dir = "dist"\n`);
+  addIfMissing('.node-version', '22\n');
+  addIfMissing('.gitignore', 'node_modules\ndist\n.env\n.env.local\n');
+  addIfMissing('.env.example', '# Đặt biến môi trường tại đây nếu cần kết nối API bổ sung\n');
+
+  addIfMissing(
+    'package.json',
+    JSON.stringify(
+      {
+        name: slug,
+        private: true,
+        version: '1.0.0',
+        type: 'module',
+        scripts: {
+          dev: 'vite',
+          build: 'vite build',
+          preview: 'vite preview',
+          lint: 'tsc --noEmit',
+        },
+        dependencies: {
+          'lucide-react': '^0.546.0',
+          react: '^19.0.1',
+          'react-dom': '^19.0.1',
+        },
+        devDependencies: {
+          '@tailwindcss/vite': '^4.3.3',
+          '@types/react': '^19.0.10',
+          '@types/react-dom': '^19.0.10',
+          '@vitejs/plugin-react': '^4.5.2',
+          tailwindcss: '^4.3.3',
+          typescript: '^5.8.2',
+          vite: '^6.3.5',
+        },
+      },
+      null,
+      2
+    )
+  );
+
+  addIfMissing(
+    'tsconfig.json',
+    JSON.stringify(
+      {
+        compilerOptions: {
+          target: 'ES2022',
+          useDefineForClassFields: true,
+          lib: ['ES2022', 'DOM', 'DOM.Iterable'],
+          module: 'ESNext',
+          skipLibCheck: true,
+          moduleResolution: 'bundler',
+          allowImportingTsExtensions: true,
+          resolveJsonModule: true,
+          isolatedModules: true,
+          noEmit: true,
+          jsx: 'react-jsx',
+        },
+        include: ['src'],
+        exclude: ['dist'],
+      },
+      null,
+      2
+    )
+  );
+
+  addIfMissing(
+    'vite.config.ts',
+    `import tailwindcss from '@tailwindcss/vite';
+import react from '@vitejs/plugin-react';
+import { defineConfig } from 'vite';
+
+export default defineConfig({
+  plugins: [react(), tailwindcss()],
+});
+`
+  );
+
+  addIfMissing('src/index.css', `@import "tailwindcss";\n`);
+
+  // For Android Kotlin projects, provide a runnable web showcase entry so AI Studio Publish & Cloudflare Pages succeed cleanly
+  if (project.sourceMeta.detectedKind === 'android') {
+    addIfMissing(
+      'src/App.tsx',
+      `import React from 'react';
+
+const STANDALONE_PREVIEW = ${JSON.stringify(project.previewHtml)};
+
+export default function App() {
+  return (
+    <main className="min-h-screen w-full bg-slate-950 flex flex-col">
+      <iframe
+        title=${JSON.stringify(titleSafe)}
+        srcDoc={STANDALONE_PREVIEW}
+        sandbox="allow-scripts"
+        className="w-full flex-1 border-0 min-h-screen"
+      />
+    </main>
+  );
+}
+`
+    );
+  }
+
+  addIfMissing(
+    'src/main.tsx',
+    `import { StrictMode } from 'react';
+import { createRoot } from 'react-dom/client';
+import App from './App';
+import './index.css';
+
+createRoot(document.getElementById('root')!).render(
+  <StrictMode>
+    <App />
+  </StrictMode>
+);
+`
+  );
+
+  addIfMissing(
+    'index.html',
+    `<!doctype html>
+<html lang="vi">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>${titleSafe.replace(/</g, '&lt;').replace(/>/g, '&gt;')}</title>
+    <meta name="description" content="${descSafe.replace(/"/g, '&quot;').replace(/</g, '&lt;')}" />
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>
+`
+  );
+
+  addIfMissing(
+    'HUONG_DAN_AISTUDIO_GITHUB_CLOUDFLARE.md',
+    `# Hướng dẫn đưa "${titleSafe}" lên AI Studio, GitHub và Cloudflare Pages
+
+## 1. Publish trực tiếp trong Google AI Studio
+1. Giải nén file \`.zip\` và mở thư mục \`standalone-project/\`.
+2. Đưa toàn bộ tệp trong \`standalone-project/\` vào dự án Google AI Studio mới (đã có sẵn \`metadata.json\`, \`vite.config.ts\`, \`package.json\`).
+3. Bấm chạy kiểm tra giao diện rồi chọn **Publish** trong AI Studio.
+
+## 2. Đẩy từ AI Studio lên GitHub → Cloudflare Pages
+1. Export / Push dự án lên GitHub repository của bạn.
+2. Mở **Cloudflare Dashboard → Workers & Pages → Create → Pages → Connect to Git**.
+3. Chọn repository GitHub và nhập thông số build:
+   - **Framework preset**: \`Vite\`
+   - **Build command**: \`npm run build\`
+   - **Build output directory**: \`dist\`
+4. Hệ thống đã kèm sẵn \`.node-version\` (Node 22) và \`wrangler.toml\` để build không lỗi.
+`
+  );
+
+  return extras;
 }
 
 export async function buildPackageZipBytes(
@@ -416,16 +612,28 @@ export async function buildPackageZipBytes(
     zip.file(vf.path, vf.content);
   }
 
+  const existingStandalonePaths = new Set<string>();
   for (const file of project.files) {
     const cleanPath = file.path.replace(/^\/+/, '');
+    existingStandalonePaths.add(cleanPath.toLowerCase());
     zip.file(`standalone-project/${cleanPath}`, file.content);
   }
+
+  const boilerplateFiles = buildStandaloneBoilerplateFiles(
+    project,
+    slug,
+    existingStandalonePaths
+  );
+  for (const bf of boilerplateFiles) {
+    zip.file(`standalone-project/${bf.path}`, bf.content);
+  }
+
   zip.file('standalone-project/preview-standalone.html', project.previewHtml);
 
   const bytes = await zip.generateAsync({ type: 'uint8array' });
   return {
     bytes,
     filename: `${slug}-aistudio-package.zip`,
-    totalFiles: virtualFiles.length + project.files.length + 1,
+    totalFiles: virtualFiles.length + project.files.length + boilerplateFiles.length + 1,
   };
 }

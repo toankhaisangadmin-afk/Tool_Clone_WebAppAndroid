@@ -1,5 +1,4 @@
 import React, { useEffect, useState } from 'react';
-import JSZip from 'jszip';
 import {
   AlertCircle,
   Code2,
@@ -9,17 +8,28 @@ import {
   Layers,
   Menu,
   Moon,
+  PackageCheck,
   Smartphone,
   Sun,
   X,
 } from 'lucide-react';
 import { BlueprintPane } from './components/BlueprintPane';
 import { CodeExplorer } from './components/CodeExplorer';
+import { IntegrationPackagePane } from './components/IntegrationPackagePane';
 import { PreviewPane } from './components/PreviewPane';
 import { Sidebar } from './components/Sidebar';
 import { SourceMetaStrip } from './components/SourceMetaStrip';
 import { inferTargetKind, TargetInputBar } from './components/TargetInputBar';
-import type { CloneProject, OutputStack, TargetMode } from './types/clone';
+import {
+  generateIntegrationZipBlob,
+  sanitizeModuleSlug,
+} from './utils/zipPackager';
+import type {
+  CloneProject,
+  IsolationStrategy,
+  OutputStack,
+  TargetMode,
+} from './types/clone';
 
 const STORAGE_KEY = 'repokit_saved_clones_v1';
 const THEME_STORAGE_KEY = 'repokit_theme_v1';
@@ -31,7 +41,7 @@ const STACK_LABELS: Record<OutputStack, string> = {
   'kotlin-xml': 'Kotlin + XML Views',
 };
 
-type WorkspaceTab = 'preview' | 'code' | 'blueprint';
+type WorkspaceTab = 'preview' | 'code' | 'blueprint' | 'package';
 
 export default function App() {
   const [projects, setProjects] = useState<CloneProject[]>(() => {
@@ -73,6 +83,9 @@ export default function App() {
   const [isRefining, setIsRefining] = useState(false);
   const [isExporting, setIsExporting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [moduleSlug, setModuleSlug] = useState('cloned-module');
+  const [isolationStrategy, setIsolationStrategy] =
+    useState<IsolationStrategy>('hybrid-safe');
 
   useEffect(() => {
     const root = document.documentElement;
@@ -116,6 +129,17 @@ export default function App() {
 
   const activeProject =
     projects.find((p) => p.id === activeProjectId) || null;
+
+  useEffect(() => {
+    if (activeProject) {
+      setModuleSlug(
+        activeProject.integrationModuleSlug ||
+          sanitizeModuleSlug(
+            activeProject.sourceMeta.packageId || activeProject.sourceMeta.title
+          )
+      );
+    }
+  }, [activeProject?.id]);
 
   const runClone = async (
     targetToClone: string,
@@ -264,25 +288,15 @@ export default function App() {
     if (!activeProject || isExporting) return;
     setIsExporting(true);
     try {
-      const zip = new JSZip();
-      for (const file of activeProject.files) {
-        const cleanPath = file.path.replace(/^\/+/, '');
-        zip.file(cleanPath, file.content);
-      }
-      zip.file('preview-standalone.html', activeProject.previewHtml);
-      const blueprintMd = `# ${activeProject.sourceMeta.title} (Cloned via Repokit)\n\n- Source: ${activeProject.sourceMeta.sourceUrl}\n- Stack: ${STACK_LABELS[activeProject.outputStack]}\n\n## Architecture\n${activeProject.blueprint.architectureSummary}\n\n## Setup\n${activeProject.blueprint.setupSteps.map((s, i) => `${i + 1}. ${s}`).join('\n')}\n`;
-      zip.file('CLONE_BLUEPRINT.md', blueprintMd);
-
-      const blob = await zip.generateAsync({ type: 'blob' });
-      const slug = activeProject.sourceMeta.title
-        .toLowerCase()
-        .replace(/[^a-z0-9]+/g, '-')
-        .replace(/^-|-$/g, '') || 'cloned-project';
+      const { blob, filename } = await generateIntegrationZipBlob(activeProject, {
+        moduleSlug,
+        isolationStrategy,
+      });
 
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = `${slug}-clone.zip`;
+      a.download = filename;
       document.body.appendChild(a);
       a.click();
       a.remove();
@@ -351,7 +365,7 @@ export default function App() {
               >
                 <Download className="h-3.5 w-3.5" />
                 <span>
-                  {isExporting ? 'Đang đóng gói...' : 'Tải mã nguồn (.zip)'}
+                  {isExporting ? 'Đang đóng gói...' : 'Tải gói cài đặt (.zip)'}
                 </span>
               </button>
             )}
@@ -486,6 +500,21 @@ export default function App() {
                       <Layers className="h-3.5 w-3.5" />
                       <span>Kiến trúc & Hướng dẫn</span>
                     </button>
+
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={activeTab === 'package'}
+                      onClick={() => setActiveTab('package')}
+                      className={`inline-flex items-center gap-1.5 rounded-md px-3.5 py-1.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+                        activeTab === 'package'
+                          ? 'bg-white text-slate-900 shadow-xs dark:bg-slate-800 dark:text-slate-100'
+                          : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200'
+                      }`}
+                    >
+                      <PackageCheck className="h-3.5 w-3.5" />
+                      <span>Dữ liệu & Gói AI Studio</span>
+                    </button>
                   </div>
 
                   <div className="text-xs text-slate-500 tabular-nums dark:text-slate-400">
@@ -518,6 +547,18 @@ export default function App() {
                   <BlueprintPane
                     blueprint={activeProject.blueprint}
                     detectedKind={activeProject.sourceMeta.detectedKind}
+                  />
+                )}
+
+                {activeTab === 'package' && (
+                  <IntegrationPackagePane
+                    project={activeProject}
+                    moduleSlug={moduleSlug}
+                    onModuleSlugChange={setModuleSlug}
+                    isolationStrategy={isolationStrategy}
+                    onIsolationStrategyChange={setIsolationStrategy}
+                    isExporting={isExporting}
+                    onExportPackageZip={handleExportZip}
                   />
                 )}
               </div>

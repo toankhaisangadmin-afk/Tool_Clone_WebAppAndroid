@@ -6,6 +6,8 @@ export type OutputStack =
   | 'kotlin-compose'
   | 'kotlin-xml';
 
+export type IsolationStrategy = 'hybrid-safe' | 'iframe-strict' | 'scoped-native';
+
 export interface CloneFile {
   path: string;
   language: string;
@@ -51,14 +53,38 @@ export interface CloneSourceMeta {
   extractionMethod: 'live-scrape' | 'grounded-search' | 'hybrid';
 }
 
+export interface ExtractedDataItem {
+  title: string;
+  description: string;
+  meta?: string;
+  imageUrl?: string;
+}
+
+export interface ExtractedDataBundle {
+  rawTitle: string;
+  rawDescription: string;
+  language: string;
+  navItems: Array<{ label: string; href: string }>;
+  headings: string[];
+  ctas: string[];
+  sections: Array<{ heading: string; summary: string }>;
+  structuredItems: ExtractedDataItem[];
+  mediaUrls: string[];
+  jsonLdSummary: string[];
+  fonts: string[];
+  rawTextPreview: string;
+}
+
 export interface CloneProject {
   id: string;
   createdAt: string;
   updatedAt: string;
   inputTarget: string;
   outputStack: OutputStack;
+  integrationModuleSlug: string;
   sourceMeta: CloneSourceMeta;
   blueprint: CloneBlueprint;
+  extractedData: ExtractedDataBundle;
   files: CloneFile[];
   previewHtml: string;
 }

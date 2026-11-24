@@ -20,20 +20,32 @@ export interface WorkerEnv {
   APP_URL?: string;
 }
 
+function resolveWorkerEnv(env: WorkerEnv): WorkerEnv {
+  const procEnv = typeof process !== 'undefined' ? process.env : undefined;
+  return {
+    ...env,
+    GEMINI_API_KEY: env.GEMINI_API_KEY || procEnv?.GEMINI_API_KEY,
+    GOOGLE_API_KEY: env.GOOGLE_API_KEY || procEnv?.GOOGLE_API_KEY,
+  };
+}
+
 export default {
   async fetch(request: Request, env: WorkerEnv): Promise<Response> {
     const url = new URL(request.url);
     const { pathname } = url;
+    const resolvedEnv = resolveWorkerEnv(env);
 
     if (request.method === 'GET' && pathname === '/api/health') {
       const hasGemini = Boolean(
-        (env.GEMINI_API_KEY || env.GOOGLE_API_KEY || '').trim()
+        (resolvedEnv.GEMINI_API_KEY || resolvedEnv.GOOGLE_API_KEY || '').trim()
       );
+      const envKeys = Object.keys(env).filter((k) => k !== 'ASSETS');
       return new Response(
         JSON.stringify({
           ok: true,
           runtime: 'cloudflare-worker',
           geminiConfigured: hasGemini,
+          envKeys,
         }),
         { status: 200, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } }
       );
@@ -44,11 +56,11 @@ export default {
     }
 
     if (request.method === 'POST' && pathname === '/api/clone') {
-      return handleClonePost({ request, env });
+      return handleClonePost({ request, env: resolvedEnv });
     }
 
     if (request.method === 'POST' && pathname === '/api/refine') {
-      return handleRefinePost({ request, env });
+      return handleRefinePost({ request, env: resolvedEnv });
     }
 
     if (request.method === 'POST' && pathname === '/api/packages/download') {

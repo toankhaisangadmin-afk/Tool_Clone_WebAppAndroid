@@ -9,9 +9,10 @@ Dự án đã được chuẩn hóa để chạy mượt mà với **Cloudflare 
 - **Node.js version**: `.node-version` (`22`)
 
 ## 2. Cấu hình Biến môi trường (Variables & Secrets)
-Vào **Settings → Variables and Secrets** trên Cloudflare Worker và thêm:
-- `GEMINI_API_KEY`: API key Gemini của bạn (chọn **Secret / Encrypt**).
+Vào **Settings → Variables and Secrets** (mục biến Runtime ở phía trên, **không** đặt trong *Build → Build variables and secrets*) trên Cloudflare Worker và thêm:
+- `GEMINI_API_KEY`: API key Gemini của bạn (nên chọn kiểu **Secret / Encrypt**; tệp `wrangler.toml` đã bật sẵn `keep_vars = true` để không bị ghi đè khi deploy lại).
 - `RESEND_API_KEY` hoặc `EMAIL_WEBHOOK_URL` *(tùy chọn)*: để gửi email thông báo hoàn tất gói tới `toankhaisangadmin@gmail.com`.
+- Sau khi deploy xong, mở `<domain-worker>/api/health` để kiểm tra `"geminiConfigured": true`.
 
 ## 3. Cho phép đăng nhập Gmail trên tên miền Cloudflare
 Sau khi deploy xong lần đầu và nhận được URL (ví dụ `https://repokit-cloner.<subdomain>.workers.dev`), hãy mở **Firebase Console → Project `gen-lang-client-0581314937` → Authentication → Settings → Authorized domains** và thêm tên miền `workers.dev` (hoặc tên miền riêng của bạn) vào danh sách cho phép.

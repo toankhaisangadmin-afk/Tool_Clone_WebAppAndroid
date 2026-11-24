@@ -5,9 +5,12 @@ import {
   Database,
   Download,
   FileArchive,
+  Lock,
   PackageCheck,
+  Send,
   ShieldCheck,
 } from 'lucide-react';
+import { SUPERADMIN_EMAIL, type AccessRequestRecord } from '../lib/firebase';
 import type { CloneProject, IsolationStrategy } from '../types/clone';
 import {
   buildIntegrationPrompt,
@@ -23,6 +26,10 @@ interface IntegrationPackagePaneProps {
   onIsolationStrategyChange: (strategy: IsolationStrategy) => void;
   isExporting: boolean;
   onExportPackageZip: () => void;
+  canDownload: boolean;
+  userEmail: string | null;
+  myAccessRequest: AccessRequestRecord | null;
+  onSubmitAccessRequest: (reason: string) => Promise<void>;
 }
 
 export const IntegrationPackagePane: React.FC<IntegrationPackagePaneProps> = ({
@@ -33,10 +40,17 @@ export const IntegrationPackagePane: React.FC<IntegrationPackagePaneProps> = ({
   onIsolationStrategyChange,
   isExporting,
   onExportPackageZip,
+  canDownload,
+  userEmail,
+  myAccessRequest,
+  onSubmitAccessRequest,
 }) => {
   const [copiedPrompt, setCopiedPrompt] = useState(false);
   const [copiedJson, setCopiedJson] = useState(false);
   const [selectedGuideFile, setSelectedGuideFile] = useState<string>('AISTUDIO_INTEGRATION_GUIDE.md');
+  const [requestReason, setRequestReason] = useState('');
+  const [isSendingRequest, setIsSendingRequest] = useState(false);
+  const [requestSentMsg, setRequestSentMsg] = useState<string | null>(null);
 
   const safeSlug = useMemo(() => sanitizeModuleSlug(moduleSlug), [moduleSlug]);
 
@@ -90,6 +104,7 @@ export const IntegrationPackagePane: React.FC<IntegrationPackagePaneProps> = ({
   };
 
   const handleDownloadJsonOnly = () => {
+    if (!canDownload) return;
     const blob = new Blob([extractedDataJson], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
@@ -99,6 +114,18 @@ export const IntegrationPackagePane: React.FC<IntegrationPackagePaneProps> = ({
     a.click();
     a.remove();
     URL.revokeObjectURL(url);
+  };
+
+  const handleRequestSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setIsSendingRequest(true);
+    try {
+      await onSubmitAccessRequest(requestReason);
+      setRequestSentMsg(`Đã gửi yêu cầu cấp phép tới Superadmin (${SUPERADMIN_EMAIL}).`);
+      setRequestReason('');
+    } finally {
+      setIsSendingRequest(false);
+    }
   };
 
   const extracted = project.extractedData;
@@ -112,30 +139,77 @@ export const IntegrationPackagePane: React.FC<IntegrationPackagePaneProps> = ({
             <div className="flex items-center gap-2 text-slate-900 dark:text-slate-100">
               <PackageCheck className="h-5 w-5 text-blue-600 dark:text-blue-400" />
               <h3 className="font-display text-base font-semibold">
-                Đóng gói cài đặt chuẩn AI Studio (Chống xung đột)
+                Gói cài đặt chuẩn AI Studio lưu tại Backend
               </h3>
             </div>
             <p className="mt-1.5 text-xs leading-relaxed text-slate-600 dark:text-slate-400">
-              Toàn bộ mã nguồn, dữ liệu trích xuất và tệp hướng dẫn tích hợp được đóng gói vào thư mục module riêng{' '}
+              Gói hoàn chỉnh nằm trên máy chủ backend trong thư mục module{' '}
               <code className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[11px] text-slate-800 dark:bg-slate-900 dark:text-slate-200">
                 src/modules/{safeSlug}/
-              </code>{' '}
-              để chèn vào dự án AI Studio khác mà không ghi đè App.tsx, CSS toàn cục hay state hiện có.
+              </code>
+              . Chỉ Superadmin ({SUPERADMIN_EMAIL}) hoặc tài khoản Gmail được Superadmin cấp phép mới được phép tải về.
             </p>
           </div>
 
-          <button
-            type="button"
-            onClick={onExportPackageZip}
-            disabled={isExporting}
-            className="inline-flex h-10 items-center justify-center gap-2 rounded-lg bg-blue-600 px-4 text-xs font-medium text-white transition-colors hover:bg-blue-700 disabled:opacity-50 whitespace-nowrap shrink-0"
-          >
-            <Download className="h-4 w-4" />
-            <span>
-              {isExporting ? 'Đang tạo gói .zip...' : `Tải gói cài đặt (${safeSlug}.zip)`}
-            </span>
-          </button>
+          {canDownload ? (
+            <button
+              type="button"
+              onClick={onExportPackageZip}
+              disabled={isExporting}
+              className="inline-flex h-10 items-center justify-center gap-2 rounded-lg bg-blue-600 px-4 text-xs font-medium text-white transition-colors hover:bg-blue-700 disabled:opacity-50 whitespace-nowrap shrink-0"
+            >
+              <Download className="h-4 w-4" />
+              <span>
+                {isExporting ? 'Đang tải từ Backend...' : `Tải gói từ Backend (${safeSlug}.zip)`}
+              </span>
+            </button>
+          ) : (
+            <div className="inline-flex h-10 items-center gap-2 rounded-lg border border-amber-300 bg-amber-50 px-3.5 text-xs font-medium text-amber-800 whitespace-nowrap shrink-0 dark:border-amber-900/60 dark:bg-amber-950/40 dark:text-amber-300">
+              <Lock className="h-3.5 w-3.5" />
+              <span>Cần Superadmin cấp phép tải</span>
+            </div>
+          )}
         </div>
+
+        {!canDownload && (
+          <div className="mt-4 rounded-lg border border-amber-200 bg-amber-50/70 p-4 dark:border-amber-900/60 dark:bg-amber-950/30">
+            <div className="text-xs font-semibold text-amber-900 dark:text-amber-200">
+              Tài khoản {userEmail || 'hiện tại'} chưa có quyền tải gói cài đặt
+            </div>
+            <p className="mt-1 text-xs text-amber-800/90 dark:text-amber-300/90">
+              Gói cài đặt đã được đóng gói trên backend và báo về email Superadmin ({SUPERADMIN_EMAIL}).
+              {myAccessRequest?.status === 'pending'
+                ? ' Yêu cầu của bạn đang chờ Superadmin xét duyệt.'
+                : myAccessRequest?.status === 'rejected'
+                ? ' Yêu cầu trước đó đã bị từ chối. Bạn có thể gửi lại yêu cầu mới bên dưới.'
+                : ' Gửi yêu cầu bên dưới để Superadmin cấp quyền tải về máy.'}
+            </p>
+
+            {requestSentMsg && (
+              <p className="mt-2 text-xs font-medium text-emerald-700 dark:text-emerald-400">
+                {requestSentMsg}
+              </p>
+            )}
+
+            <form onSubmit={handleRequestSubmit} className="mt-3 flex flex-col gap-2 sm:flex-row">
+              <input
+                type="text"
+                value={requestReason}
+                onChange={(e) => setRequestReason(e.target.value)}
+                placeholder="Lý do hoặc tên dự án AI Studio cần tích hợp..."
+                className="h-9 flex-1 rounded-lg border border-amber-300 bg-white px-3 text-xs text-slate-900 focus:border-blue-600 focus:outline-none dark:border-amber-800 dark:bg-slate-900 dark:text-slate-100"
+              />
+              <button
+                type="submit"
+                disabled={isSendingRequest}
+                className="inline-flex h-9 items-center justify-center gap-1.5 rounded-lg bg-slate-900 px-3.5 text-xs font-medium text-white hover:bg-slate-800 disabled:opacity-50 whitespace-nowrap shrink-0 dark:bg-blue-600"
+              >
+                <Send className="h-3.5 w-3.5" />
+                <span>{isSendingRequest ? 'Đang gửi...' : 'Gửi yêu cầu cấp phép'}</span>
+              </button>
+            </form>
+          </div>
+        )}
 
         <div className="mt-6 grid gap-5 border-t border-slate-100 pt-5 md:grid-cols-2 dark:border-slate-800/80">
           <div>
@@ -245,14 +319,16 @@ export const IntegrationPackagePane: React.FC<IntegrationPackagePaneProps> = ({
               {copiedJson ? <Check className="h-3.5 w-3.5 text-emerald-600" /> : <Copy className="h-3.5 w-3.5" />}
               <span>{copiedJson ? 'Đã chép JSON' : 'Sao chép JSON'}</span>
             </button>
-            <button
-              type="button"
-              onClick={handleDownloadJsonOnly}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap shrink-0 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
-            >
-              <Download className="h-3.5 w-3.5" />
-              <span>Tải extracted-data.json</span>
-            </button>
+            {canDownload && (
+              <button
+                type="button"
+                onClick={handleDownloadJsonOnly}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap shrink-0 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+              >
+                <Download className="h-3.5 w-3.5" />
+                <span>Tải extracted-data.json</span>
+              </button>
+            )}
           </div>
         </div>
 

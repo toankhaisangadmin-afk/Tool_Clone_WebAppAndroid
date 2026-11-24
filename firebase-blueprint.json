@@ -1,0 +1,235 @@
+{
+  "entities": {
+    "DownloadGrant": {
+      "title": "DownloadGrant",
+      "description": "Permission record granting a Gmail user access to download backend clone packages.",
+      "type": "object",
+      "properties": {
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 160,
+          "description": "Verified Gmail address authorized to download packages."
+        },
+        "active": {
+          "type": "boolean",
+          "description": "Whether download permission is currently active."
+        },
+        "grantedBy": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 160,
+          "description": "Superadmin email who granted this permission."
+        },
+        "note": {
+          "type": "string",
+          "maxLength": 300,
+          "description": "Optional note from superadmin."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when grant was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when grant was updated."
+        }
+      },
+      "required": ["email", "active", "grantedBy", "createdAt", "updatedAt"]
+    },
+    "AccessRequest": {
+      "title": "AccessRequest",
+      "description": "Request from an authenticated Gmail user asking superadmin for package download permission.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 160
+        },
+        "displayName": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "reason": {
+          "type": "string",
+          "maxLength": 400
+        },
+        "status": {
+          "type": "string",
+          "enum": ["pending", "approved", "rejected"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "email", "displayName", "reason", "status", "createdAt", "updatedAt"]
+    },
+    "ClonePackageRecord": {
+      "title": "ClonePackageRecord",
+      "description": "Metadata and status for a backend-generated clone package.",
+      "type": "object",
+      "properties": {
+        "packageId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerUid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerEmail": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 160
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 180
+        },
+        "sourceUrl": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "detectedKind": {
+          "type": "string",
+          "enum": ["web", "android"]
+        },
+        "outputStack": {
+          "type": "string",
+          "enum": ["react-tailwind", "html-tailwind", "kotlin-compose", "kotlin-xml"]
+        },
+        "moduleSlug": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "fileCount": {
+          "type": "integer"
+        },
+        "zipBytes": {
+          "type": "integer"
+        },
+        "emailNotified": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "packageId",
+        "ownerUid",
+        "ownerEmail",
+        "title",
+        "sourceUrl",
+        "detectedKind",
+        "outputStack",
+        "moduleSlug",
+        "fileCount",
+        "zipBytes",
+        "emailNotified",
+        "createdAt"
+      ]
+    },
+    "AdminNotification": {
+      "title": "AdminNotification",
+      "description": "Notification sent to superadmin when a clone package is completed on the backend.",
+      "type": "object",
+      "properties": {
+        "packageId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "packageTitle": {
+          "type": "string",
+          "maxLength": 180
+        },
+        "sourceUrl": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "moduleSlug": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "createdByUid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdByEmail": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 160
+        },
+        "recipientEmail": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 160
+        },
+        "emailStatus": {
+          "type": "string",
+          "enum": ["sent", "inbox-only", "failed"]
+        },
+        "emailDetail": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "read": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "packageId",
+        "packageTitle",
+        "sourceUrl",
+        "moduleSlug",
+        "createdByUid",
+        "createdByEmail",
+        "recipientEmail",
+        "emailStatus",
+        "emailDetail",
+        "read",
+        "createdAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/download_grants/{grantId}": {
+      "schema": { "$ref": "#/entities/DownloadGrant" },
+      "description": "Superadmin-managed allowlist of Gmail accounts permitted to download backend .zip packages."
+    },
+    "/access_requests/{requestId}": {
+      "schema": { "$ref": "#/entities/AccessRequest" },
+      "description": "Download access requests submitted by authenticated Gmail users."
+    },
+    "/clone_packages/{packageId}": {
+      "schema": { "$ref": "#/entities/ClonePackageRecord" },
+      "description": "Metadata records of backend-packaged clone bundles."
+    },
+    "/admin_notifications/{notificationId}": {
+      "schema": { "$ref": "#/entities/AdminNotification" },
+      "description": "Superadmin completion alerts and email dispatch logs."
+    }
+  }
+}

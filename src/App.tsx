@@ -1,14 +1,19 @@
 import React, { useEffect, useState } from 'react';
+import { onAuthStateChanged, type User } from 'firebase/auth';
 import {
   AlertCircle,
+  CheckCircle2,
   Code2,
   Download,
   Eye,
   Globe,
   Layers,
+  Lock,
+  LogOut,
   Menu,
   Moon,
   PackageCheck,
+  ShieldCheck,
   Smartphone,
   Sun,
   X,
@@ -19,9 +24,29 @@ import { IntegrationPackagePane } from './components/IntegrationPackagePane';
 import { PreviewPane } from './components/PreviewPane';
 import { Sidebar } from './components/Sidebar';
 import { SourceMetaStrip } from './components/SourceMetaStrip';
+import { SuperadminPanel } from './components/SuperadminPanel';
 import { inferTargetKind, TargetInputBar } from './components/TargetInputBar';
 import {
-  generateIntegrationZipBlob,
+  auth,
+  isSuperAdminUser,
+  recordClonePackageAndNotify,
+  signInWithGmail,
+  signOutGmail,
+  submitDownloadAccessRequest,
+  subscribeAdminNotifications,
+  subscribeAllAccessRequests,
+  subscribeAllDownloadGrants,
+  subscribeBackendPackages,
+  subscribeMyAccessRequest,
+  subscribeMyDownloadGrant,
+  SUPERADMIN_EMAIL,
+  type AccessRequestRecord,
+  type AdminNotificationRecord,
+  type ClonePackageRecord,
+  type DownloadGrantRecord,
+} from './lib/firebase';
+import {
+  downloadProtectedPackageFromBackend,
   sanitizeModuleSlug,
 } from './utils/zipPackager';
 import type {
@@ -43,7 +68,40 @@ const STACK_LABELS: Record<OutputStack, string> = {
 
 type WorkspaceTab = 'preview' | 'code' | 'blueprint' | 'package';
 
+const GoogleGIcon: React.FC = () => (
+  <svg viewBox="0 0 48 48" className="h-4 w-4 shrink-0" aria-hidden="true">
+    <path
+      fill="#EA4335"
+      d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"
+    />
+    <path
+      fill="#4285F4"
+      d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"
+    />
+    <path
+      fill="#FBBC05"
+      d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"
+    />
+    <path
+      fill="#34A853"
+      d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"
+    />
+  </svg>
+);
+
 export default function App() {
+  const [currentUser, setCurrentUser] = useState<User | null>(null);
+  const [authReady, setAuthReady] = useState(false);
+  const [isSigningIn, setIsSigningIn] = useState(false);
+  const [showAdminView, setShowAdminView] = useState(false);
+
+  const [myGrant, setMyGrant] = useState<DownloadGrantRecord | null>(null);
+  const [myAccessRequest, setMyAccessRequest] = useState<AccessRequestRecord | null>(null);
+  const [allGrants, setAllGrants] = useState<DownloadGrantRecord[]>([]);
+  const [allRequests, setAllRequests] = useState<AccessRequestRecord[]>([]);
+  const [adminNotifications, setAdminNotifications] = useState<AdminNotificationRecord[]>([]);
+  const [backendPackages, setBackendPackages] = useState<ClonePackageRecord[]>([]);
+
   const [projects, setProjects] = useState<CloneProject[]>(() => {
     try {
       const raw = localStorage.getItem(STORAGE_KEY);
@@ -83,9 +141,56 @@ export default function App() {
   const [isRefining, setIsRefining] = useState(false);
   const [isExporting, setIsExporting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [statusBanner, setStatusBanner] = useState<string | null>(null);
   const [moduleSlug, setModuleSlug] = useState('cloned-module');
   const [isolationStrategy, setIsolationStrategy] =
     useState<IsolationStrategy>('hybrid-safe');
+
+  // Firebase Auth listener
+  useEffect(() => {
+    const unsub = onAuthStateChanged(auth, (user) => {
+      setCurrentUser(user);
+      setAuthReady(true);
+      if (!user) {
+        setShowAdminView(false);
+        setMyGrant(null);
+        setMyAccessRequest(null);
+        setAllGrants([]);
+        setAllRequests([]);
+        setAdminNotifications([]);
+        setBackendPackages([]);
+      }
+    });
+    return () => unsub();
+  }, []);
+
+  const isSuperAdmin = isSuperAdminUser(currentUser);
+  const canDownload = Boolean(
+    currentUser &&
+      currentUser.emailVerified &&
+      (isSuperAdmin || (myGrant?.active === true))
+  );
+
+  // Firestore subscriptions gated strictly on authenticated user
+  useEffect(() => {
+    if (!authReady || !currentUser || !currentUser.email) return;
+
+    const unsubs: Array<() => void> = [];
+    unsubs.push(subscribeBackendPackages(currentUser, setBackendPackages));
+
+    if (!isSuperAdmin) {
+      unsubs.push(subscribeMyDownloadGrant(currentUser.email, setMyGrant));
+      unsubs.push(subscribeMyAccessRequest(currentUser.uid, setMyAccessRequest));
+    } else {
+      unsubs.push(subscribeAllDownloadGrants(setAllGrants));
+      unsubs.push(subscribeAllAccessRequests(setAllRequests));
+      unsubs.push(subscribeAdminNotifications(setAdminNotifications));
+    }
+
+    return () => {
+      unsubs.forEach((fn) => fn());
+    };
+  }, [authReady, currentUser, isSuperAdmin]);
 
   useEffect(() => {
     const root = document.documentElement;
@@ -109,7 +214,6 @@ export default function App() {
     }
   }, [projects]);
 
-  // Keep outputStack aligned with inferred kind when user switches mode or types Play Store link
   useEffect(() => {
     const kind = inferTargetKind(target, mode);
     if (
@@ -141,24 +245,54 @@ export default function App() {
     }
   }, [activeProject?.id]);
 
+  const handleGmailSignIn = async () => {
+    setErrorMessage(null);
+    setIsSigningIn(true);
+    try {
+      await signInWithGmail();
+    } catch (err) {
+      setErrorMessage(
+        err instanceof Error ? err.message : 'Không thể đăng nhập bằng Gmail.'
+      );
+    } finally {
+      setIsSigningIn(false);
+    }
+  };
+
+  const handleSignOut = async () => {
+    await signOutGmail();
+    setShowAdminView(false);
+  };
+
   const runClone = async (
     targetToClone: string,
     targetMode: TargetMode,
     stack: OutputStack,
     notes: string
   ) => {
+    if (!currentUser) {
+      setErrorMessage('Vui lòng đăng nhập bằng Gmail trước khi thực hiện clone.');
+      return;
+    }
+
     setErrorMessage(null);
+    setStatusBanner(null);
+    setShowAdminView(false);
     setIsCloning(true);
-    setProgressStep('Đang thu thập cấu trúc từ liên kết nguồn...');
+    setProgressStep('Đang thu thập cấu trúc & dữ liệu từ nguồn...');
 
     const stepTimer = window.setTimeout(() => {
-      setProgressStep('Đang phân tích thiết kế & tổng hợp mã nguồn...');
-    }, 2800);
+      setProgressStep('Đang đóng gói module trên Backend & gửi báo cáo...');
+    }, 3000);
 
     try {
+      const idToken = await currentUser.getIdToken();
       const response = await fetch('/api/clone', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${idToken}`,
+        },
         body: JSON.stringify({
           target: targetToClone,
           mode: targetMode,
@@ -173,9 +307,29 @@ export default function App() {
       }
 
       const newProject = data.project as CloneProject;
+      const zipBytes = Number(data.backendPackage?.zipBytes || 0);
+      const emailNotification = data.emailNotification as {
+        status?: 'sent' | 'inbox-only' | 'failed';
+        detail?: string;
+      } | undefined;
+
+      await recordClonePackageAndNotify({
+        user: currentUser,
+        project: newProject,
+        zipBytes,
+        emailStatus: emailNotification?.status || 'inbox-only',
+        emailDetail:
+          emailNotification?.detail ||
+          `Gói đã hoàn tất và thông báo về ${SUPERADMIN_EMAIL}.`,
+      });
+
       setProjects((prev) => [newProject, ...prev]);
       setActiveProjectId(newProject.id);
       setActiveTab('preview');
+      setStatusBanner(
+        emailNotification?.detail ||
+          `Đã đóng gói hoàn chỉnh trên backend và báo về email Superadmin (${SUPERADMIN_EMAIL}).`
+      );
     } catch (err) {
       setErrorMessage(
         err instanceof Error
@@ -207,6 +361,7 @@ export default function App() {
   const handleSelectProject = (id: string) => {
     const found = projects.find((p) => p.id === id);
     if (!found) return;
+    setShowAdminView(false);
     setActiveProjectId(id);
     setTarget(found.inputTarget);
     setMode(found.sourceMeta.detectedKind);
@@ -215,6 +370,7 @@ export default function App() {
   };
 
   const handleNewProject = () => {
+    setShowAdminView(false);
     setActiveProjectId(null);
     setTarget('');
     setCustomNotes('');
@@ -234,13 +390,17 @@ export default function App() {
   };
 
   const handleRefine = async (instruction: string) => {
-    if (!activeProject || isRefining) return;
+    if (!activeProject || isRefining || !currentUser) return;
     setErrorMessage(null);
     setIsRefining(true);
     try {
+      const idToken = await currentUser.getIdToken();
       const response = await fetch('/api/refine', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${idToken}`,
+        },
         body: JSON.stringify({
           project: activeProject,
           instruction,
@@ -284,27 +444,132 @@ export default function App() {
     );
   };
 
+  const triggerBlobDownload = (blob: Blob, filename: string) => {
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+  };
+
   const handleExportZip = async () => {
-    if (!activeProject || isExporting) return;
+    if (!activeProject || isExporting || !currentUser) return;
+    if (!canDownload) {
+      setShowAdminView(false);
+      setActiveTab('package');
+      setErrorMessage(
+        `Tài khoản ${currentUser.email} chưa được Superadmin (${SUPERADMIN_EMAIL}) cấp phép tải gói cài đặt.`
+      );
+      return;
+    }
+
+    setErrorMessage(null);
     setIsExporting(true);
     try {
-      const { blob, filename } = await generateIntegrationZipBlob(activeProject, {
+      const idToken = await currentUser.getIdToken();
+      const { blob, filename } = await downloadProtectedPackageFromBackend({
+        idToken,
+        project: activeProject,
         moduleSlug,
         isolationStrategy,
       });
-
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = filename;
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      URL.revokeObjectURL(url);
+      triggerBlobDownload(blob, filename);
+    } catch (err) {
+      setErrorMessage(
+        err instanceof Error
+          ? err.message
+          : 'Không thể tải gói cài đặt từ backend.'
+      );
     } finally {
       setIsExporting(false);
     }
   };
+
+  const handleDownloadBackendPackageById = async (packageId: string, slug: string) => {
+    if (!currentUser) return;
+    setErrorMessage(null);
+    try {
+      const idToken = await currentUser.getIdToken();
+      const localMatch = projects.find((p) => p.id === packageId);
+      if (localMatch) {
+        const { blob, filename } = await downloadProtectedPackageFromBackend({
+          idToken,
+          project: localMatch,
+          moduleSlug: slug,
+          isolationStrategy,
+        });
+        triggerBlobDownload(blob, filename);
+        return;
+      }
+
+      const res = await fetch(`/api/packages/${encodeURIComponent(packageId)}/download`, {
+        headers: { Authorization: `Bearer ${idToken}` },
+      });
+      if (!res.ok) {
+        const errData = (await res.json().catch(() => ({}))) as { error?: string };
+        throw new Error(errData.error || 'Không tìm thấy tệp gói trên máy chủ hiện tại.');
+      }
+      const blob = await res.blob();
+      triggerBlobDownload(blob, `${slug}-aistudio-package.zip`);
+    } catch (err) {
+      setErrorMessage(
+        err instanceof Error ? err.message : 'Không thể tải gói từ backend.'
+      );
+    }
+  };
+
+  const unreadAlertsCount = adminNotifications.filter((n) => !n.read).length;
+
+  // Loading auth state
+  if (!authReady) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-slate-50 text-xs text-slate-500 dark:bg-slate-950 dark:text-slate-400">
+        Đang khởi tạo phiên làm việc...
+      </div>
+    );
+  }
+
+  // Gmail Sign-In Screen
+  if (!currentUser) {
+    return (
+      <div className="flex min-h-screen flex-col items-center justify-center bg-slate-50 px-4 py-12 text-slate-900 dark:bg-slate-950 dark:text-slate-100">
+        <div className="w-full max-w-md rounded-xl border border-slate-200 bg-white p-8 dark:border-slate-800 dark:bg-slate-900">
+          <div className="font-display text-xl font-bold tracking-tight text-slate-900 dark:text-slate-100">
+            Repokit
+          </div>
+          <h1 className="mt-4 font-display text-2xl font-bold tracking-tight text-slate-900 text-balance dark:text-slate-100">
+            Đăng nhập bằng Gmail để bắt đầu
+          </h1>
+          <p className="mt-2.5 text-xs leading-relaxed text-slate-600 dark:text-slate-400">
+            Mọi gói cài đặt clone được đóng gói an toàn trên máy chủ backend và báo cáo về Superadmin ({SUPERADMIN_EMAIL}). Chỉ các tài khoản Gmail được Superadmin cấp phép mới có thể tải gói cài đặt về máy.
+          </p>
+
+          {errorMessage && (
+            <div className="mt-4 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700 dark:border-red-900/60 dark:bg-red-950/40 dark:text-red-300">
+              {errorMessage}
+            </div>
+          )}
+
+          <button
+            type="button"
+            onClick={handleGmailSignIn}
+            disabled={isSigningIn}
+            className="mt-6 flex h-11 w-full items-center justify-center gap-2.5 rounded-lg border border-slate-300 bg-white px-4 text-sm font-medium text-slate-800 transition-colors hover:bg-slate-50 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100 dark:hover:bg-slate-800"
+          >
+            <GoogleGIcon />
+            <span>{isSigningIn ? 'Đang kết nối Gmail...' : 'Đăng nhập bằng Gmail'}</span>
+          </button>
+
+          <div className="mt-5 border-t border-slate-100 pt-4 text-[11px] leading-relaxed text-slate-500 dark:border-slate-800 dark:text-slate-400">
+            Superadmin mặc định: <span className="font-mono text-slate-700 dark:text-slate-300">{SUPERADMIN_EMAIL}</span>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="flex h-screen w-full overflow-hidden bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100">
@@ -341,12 +606,54 @@ export default function App() {
               </span>
               <span aria-hidden="true">/</span>
               <span className="truncate font-medium text-slate-900 dark:text-slate-100">
-                {activeProject ? activeProject.sourceMeta.title : 'Dự án clone mới'}
+                {showAdminView
+                  ? 'Quản trị Superadmin'
+                  : activeProject
+                  ? activeProject.sourceMeta.title
+                  : 'Dự án clone mới'}
               </span>
             </nav>
           </div>
 
           <div className="flex items-center gap-2.5 shrink-0">
+            {/* Authenticated Gmail user summary */}
+            <div className="hidden md:flex items-center gap-2 text-xs text-slate-600 dark:text-slate-300">
+              <span className="font-mono text-[11px]">{currentUser.email}</span>
+              <span aria-hidden="true" className="text-slate-300 dark:text-slate-700">·</span>
+              <span
+                className={
+                  isSuperAdmin
+                    ? 'font-semibold text-blue-600 dark:text-blue-400'
+                    : canDownload
+                    ? 'font-medium text-emerald-600 dark:text-emerald-400'
+                    : 'text-amber-600 dark:text-amber-400'
+                }
+              >
+                {isSuperAdmin
+                  ? 'Superadmin'
+                  : canDownload
+                  ? 'Được cấp phép tải'
+                  : 'Chưa cấp phép tải'}
+              </span>
+            </div>
+
+            {isSuperAdmin && (
+              <button
+                type="button"
+                onClick={() => setShowAdminView((v) => !v)}
+                className={`inline-flex h-9 items-center gap-1.5 rounded-lg border px-3 text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+                  showAdminView
+                    ? 'border-blue-600 bg-blue-50 text-blue-700 dark:border-blue-500 dark:bg-blue-950/50 dark:text-blue-300'
+                    : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-200'
+                }`}
+              >
+                <ShieldCheck className="h-3.5 w-3.5" />
+                <span>
+                  Superadmin{unreadAlertsCount > 0 ? ` (${unreadAlertsCount})` : ''}
+                </span>
+              </button>
+            )}
+
             <button
               type="button"
               onClick={() => setIsDark((d) => !d)}
@@ -356,16 +663,38 @@ export default function App() {
               {isDark ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
             </button>
 
-            {activeProject && (
+            <button
+              type="button"
+              onClick={handleSignOut}
+              title="Đăng xuất Gmail"
+              aria-label="Đăng xuất Gmail"
+              className="flex h-9 w-9 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 transition-colors hover:bg-slate-50 hover:text-slate-900 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800"
+            >
+              <LogOut className="h-4 w-4" />
+            </button>
+
+            {activeProject && !showAdminView && (
               <button
                 type="button"
                 onClick={handleExportZip}
                 disabled={isExporting}
-                className="inline-flex h-9 items-center gap-2 rounded-lg bg-slate-900 px-4 text-xs font-medium text-white transition-colors hover:bg-slate-800 disabled:opacity-50 whitespace-nowrap shrink-0 dark:bg-blue-600 dark:hover:bg-blue-500"
+                className={`inline-flex h-9 items-center gap-2 rounded-lg px-4 text-xs font-medium text-white transition-colors disabled:opacity-50 whitespace-nowrap shrink-0 ${
+                  canDownload
+                    ? 'bg-slate-900 hover:bg-slate-800 dark:bg-blue-600 dark:hover:bg-blue-500'
+                    : 'bg-amber-600 hover:bg-amber-700'
+                }`}
               >
-                <Download className="h-3.5 w-3.5" />
+                {canDownload ? (
+                  <Download className="h-3.5 w-3.5" />
+                ) : (
+                  <Lock className="h-3.5 w-3.5" />
+                )}
                 <span>
-                  {isExporting ? 'Đang đóng gói...' : 'Tải gói cài đặt (.zip)'}
+                  {isExporting
+                    ? 'Đang tải...'
+                    : canDownload
+                    ? 'Tải gói cài đặt (.zip)'
+                    : 'Xin quyền tải (.zip)'}
                 </span>
               </button>
             )}
@@ -373,19 +702,21 @@ export default function App() {
         </header>
 
         {/* Target Input Bar */}
-        <TargetInputBar
-          target={target}
-          onTargetChange={setTarget}
-          mode={mode}
-          onModeChange={setMode}
-          outputStack={outputStack}
-          onOutputStackChange={setOutputStack}
-          customNotes={customNotes}
-          onCustomNotesChange={setCustomNotes}
-          isCloning={isCloning}
-          progressStep={progressStep}
-          onSubmit={handleCloneSubmit}
-        />
+        {!showAdminView && (
+          <TargetInputBar
+            target={target}
+            onTargetChange={setTarget}
+            mode={mode}
+            onModeChange={setMode}
+            outputStack={outputStack}
+            onOutputStackChange={setOutputStack}
+            customNotes={customNotes}
+            onCustomNotesChange={setCustomNotes}
+            isCloning={isCloning}
+            progressStep={progressStep}
+            onSubmit={handleCloneSubmit}
+          />
+        )}
 
         {/* Scrollable Content Viewport */}
         <main className="flex-1 overflow-y-auto">
@@ -398,7 +729,7 @@ export default function App() {
                 <div className="flex items-start gap-2.5">
                   <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-red-600 dark:text-red-400" />
                   <div>
-                    <p className="font-semibold">Không thể hoàn tất quá trình clone</p>
+                    <p className="font-semibold">Thông báo hệ thống</p>
                     <p className="mt-0.5 leading-relaxed">{errorMessage}</p>
                   </div>
                 </div>
@@ -414,7 +745,36 @@ export default function App() {
             </div>
           )}
 
-          {isCloning ? (
+          {statusBanner && (
+            <div className="mx-auto mt-4 max-w-6xl px-4 sm:px-6">
+              <div className="flex items-start justify-between gap-3 rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs text-emerald-800 dark:border-emerald-900/60 dark:bg-emerald-950/40 dark:text-emerald-300">
+                <div className="flex items-start gap-2.5">
+                  <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                  <p className="leading-relaxed">{statusBanner}</p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setStatusBanner(null)}
+                  aria-label="Đóng thông báo"
+                  className="rounded p-1 text-emerald-600 hover:bg-emerald-100 dark:text-emerald-400"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            </div>
+          )}
+
+          {showAdminView && isSuperAdmin ? (
+            <div className="mx-auto max-w-6xl p-4 sm:p-6">
+              <SuperadminPanel
+                grants={allGrants}
+                requests={allRequests}
+                notifications={adminNotifications}
+                backendPackages={backendPackages}
+                onDownloadBackendPackageById={handleDownloadBackendPackageById}
+              />
+            </div>
+          ) : isCloning ? (
             <div className="mx-auto max-w-6xl space-y-6 p-4 sm:p-6">
               <div className="flex items-center justify-between rounded-xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900">
                 <div className="flex items-center gap-3.5">
@@ -559,6 +919,12 @@ export default function App() {
                     onIsolationStrategyChange={setIsolationStrategy}
                     isExporting={isExporting}
                     onExportPackageZip={handleExportZip}
+                    canDownload={canDownload}
+                    userEmail={currentUser.email}
+                    myAccessRequest={myAccessRequest}
+                    onSubmitAccessRequest={(reason) =>
+                      submitDownloadAccessRequest(currentUser, reason)
+                    }
                   />
                 )}
               </div>
@@ -575,7 +941,7 @@ export default function App() {
                   <code className="rounded bg-slate-200/70 px-1.5 py-0.5 text-xs text-slate-800 dark:bg-slate-800 dark:text-slate-200">
                     com.duolingo
                   </code>
-                  ). Hệ thống sẽ trích xuất cấu trúc giao diện, bảng màu, luồng màn hình và sinh trọn bộ mã nguồn kèm bản xem trước tương tác.
+                  ). Sau khi hoàn tất, gói cài đặt chuẩn AI Studio sẽ được lưu trên backend và gửi báo cáo về email Superadmin ({SUPERADMIN_EMAIL}).
                 </p>
               </div>
 

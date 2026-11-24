@@ -1,0 +1,202 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() > 0 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isSuperAdmin() {
+      return isVerified() && request.auth.token.email == 'toankhaisangadmin@gmail.com';
+    }
+
+    function isValidDownloadGrant(data) {
+      return data.keys().hasAll(['email', 'active', 'grantedBy', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['email', 'active', 'grantedBy', 'note', 'createdAt', 'updatedAt'])
+        && data.email is string && data.email.size() > 3 && data.email.size() <= 160
+        && data.active is bool
+        && data.grantedBy is string && data.grantedBy == 'toankhaisangadmin@gmail.com'
+        && (!('note' in data) || (data.note is string && data.note.size() <= 300))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAccessRequest(data) {
+      return data.keys().hasAll(['uid', 'email', 'displayName', 'reason', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'email', 'displayName', 'reason', 'status', 'createdAt', 'updatedAt'])
+        && isValidId(data.uid)
+        && data.email is string && data.email.size() > 3 && data.email.size() <= 160
+        && data.displayName is string && data.displayName.size() <= 120
+        && data.reason is string && data.reason.size() <= 400
+        && data.status in ['pending', 'approved', 'rejected']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidClonePackage(data) {
+      return data.keys().hasAll([
+          'packageId', 'ownerUid', 'ownerEmail', 'title', 'sourceUrl',
+          'detectedKind', 'outputStack', 'moduleSlug', 'fileCount', 'zipBytes',
+          'emailNotified', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'packageId', 'ownerUid', 'ownerEmail', 'title', 'sourceUrl',
+          'detectedKind', 'outputStack', 'moduleSlug', 'fileCount', 'zipBytes',
+          'emailNotified', 'createdAt'
+        ])
+        && isValidId(data.packageId)
+        && isValidId(data.ownerUid)
+        && data.ownerEmail is string && data.ownerEmail.size() > 3 && data.ownerEmail.size() <= 160
+        && data.title is string && data.title.size() > 0 && data.title.size() <= 180
+        && data.sourceUrl is string && data.sourceUrl.size() > 0 && data.sourceUrl.size() <= 500
+        && data.detectedKind in ['web', 'android']
+        && data.outputStack in ['react-tailwind', 'html-tailwind', 'kotlin-compose', 'kotlin-xml']
+        && data.moduleSlug is string && data.moduleSlug.size() > 0 && data.moduleSlug.size() <= 64
+        && data.fileCount is int && data.fileCount >= 0 && data.fileCount <= 500
+        && data.zipBytes is int && data.zipBytes >= 0 && data.zipBytes <= 50000000
+        && data.emailNotified is bool
+        && data.createdAt is timestamp;
+    }
+
+    function isValidAdminNotification(data) {
+      return data.keys().hasAll([
+          'packageId', 'packageTitle', 'sourceUrl', 'moduleSlug',
+          'createdByUid', 'createdByEmail', 'recipientEmail',
+          'emailStatus', 'emailDetail', 'read', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'packageId', 'packageTitle', 'sourceUrl', 'moduleSlug',
+          'createdByUid', 'createdByEmail', 'recipientEmail',
+          'emailStatus', 'emailDetail', 'read', 'createdAt'
+        ])
+        && isValidId(data.packageId)
+        && data.packageTitle is string && data.packageTitle.size() > 0 && data.packageTitle.size() <= 180
+        && data.sourceUrl is string && data.sourceUrl.size() > 0 && data.sourceUrl.size() <= 500
+        && data.moduleSlug is string && data.moduleSlug.size() > 0 && data.moduleSlug.size() <= 64
+        && isValidId(data.createdByUid)
+        && data.createdByEmail is string && data.createdByEmail.size() > 3 && data.createdByEmail.size() <= 160
+        && data.recipientEmail is string && data.recipientEmail == 'toankhaisangadmin@gmail.com'
+        && data.emailStatus in ['sent', 'inbox-only', 'failed']
+        && data.emailDetail is string && data.emailDetail.size() <= 300
+        && data.read is bool
+        && data.createdAt is timestamp;
+    }
+
+    // Connection test probe path
+    match /test/connection {
+      allow get: if isSignedIn();
+    }
+
+    // Superadmin-managed download grants (PII isolated: non-admin can only get their exact own grant)
+    match /download_grants/{grantId} {
+      allow get: if isValidId(grantId) && isVerified() && (
+        isSuperAdmin() || resource.data.email == request.auth.token.email
+      );
+      allow list: if isSuperAdmin();
+      allow create: if isValidId(grantId)
+        && isSuperAdmin()
+        && isValidDownloadGrant(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(grantId)
+        && isSuperAdmin()
+        && isValidDownloadGrant(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['active', 'note', 'updatedAt']);
+      allow delete: if isValidId(grantId) && isSuperAdmin();
+    }
+
+    // Access requests from Gmail users
+    match /access_requests/{requestId} {
+      allow get: if isValidId(requestId) && isVerified() && (
+        isSuperAdmin() || requestId == request.auth.uid
+      );
+      allow list: if isSuperAdmin();
+      allow create: if isValidId(requestId)
+        && isVerified()
+        && requestId == request.auth.uid
+        && isValidAccessRequest(incoming())
+        && incoming().uid == request.auth.uid
+        && incoming().email == request.auth.token.email
+        && incoming().status == 'pending'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(requestId)
+        && isValidAccessRequest(incoming())
+        && incoming().uid == existing().uid
+        && incoming().email == existing().email
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (isSuperAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])) ||
+          (isVerified() && requestId == request.auth.uid && existing().status != 'approved' && incoming().status == 'pending' && incoming().diff(existing()).affectedKeys().hasOnly(['reason', 'displayName', 'status', 'updatedAt']))
+        );
+      allow delete: if isValidId(requestId) && isSuperAdmin();
+    }
+
+    // Backend clone package metadata records
+    match /clone_packages/{packageId} {
+      allow get: if isValidId(packageId) && isVerified() && (
+        isSuperAdmin() || resource.data.ownerUid == request.auth.uid
+      );
+      allow list: if isVerified() && (
+        isSuperAdmin() || resource.data.ownerUid == request.auth.uid
+      );
+      allow create: if isValidId(packageId)
+        && isVerified()
+        && isValidClonePackage(incoming())
+        && incoming().packageId == packageId
+        && incoming().ownerUid == request.auth.uid
+        && incoming().ownerEmail == request.auth.token.email
+        && incoming().createdAt == request.time;
+      allow update: if isValidId(packageId)
+        && isSuperAdmin()
+        && isValidClonePackage(incoming())
+        && incoming().packageId == existing().packageId
+        && incoming().ownerUid == existing().ownerUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['emailNotified']);
+      allow delete: if isValidId(packageId) && (isSuperAdmin() || (isVerified() && existing().ownerUid == request.auth.uid));
+    }
+
+    // Superadmin completion notifications
+    match /admin_notifications/{notificationId} {
+      allow get, list: if isSuperAdmin();
+      allow create: if isValidId(notificationId)
+        && isVerified()
+        && isValidAdminNotification(incoming())
+        && incoming().createdByUid == request.auth.uid
+        && incoming().createdByEmail == request.auth.token.email
+        && incoming().read == false
+        && incoming().createdAt == request.time;
+      allow update: if isValidId(notificationId)
+        && isSuperAdmin()
+        && isValidAdminNotification(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['read']);
+      allow delete: if isValidId(notificationId) && isSuperAdmin();
+    }
+  }
+}

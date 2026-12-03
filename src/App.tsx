@@ -985,6 +985,7 @@ export default function App() {
                   <BlueprintPane
                     blueprint={activeProject.blueprint}
                     detectedKind={activeProject.sourceMeta.detectedKind}
+                    extractionEvidence={activeProject.extractedData?.extractionEvidence}
                   />
                 )}
 

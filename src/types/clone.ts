@@ -60,13 +60,71 @@ export interface ExtractedDataItem {
   imageUrl?: string;
 }
 
+export interface ReaVendorFingerprint {
+  name: string;
+  kind: 'bundle_runtime' | 'vendor_fingerprint' | 'route_framework';
+  confidence: 'high' | 'medium';
+  detector: string;
+}
+
+export interface ReaDiscoveredEndpoint {
+  value: string;
+  mechanism: string;
+  method?: string;
+  sourceScript: string;
+}
+
+export interface ReaModuleEdge {
+  from: string;
+  specifier: string;
+  kind: 'static_import' | 'dynamic_import' | 'worker_import' | 'require';
+}
+
+export interface ReaStorageKeyFact {
+  storage: 'localStorage' | 'sessionStorage';
+  key: string;
+  operation: 'get' | 'set' | 'remove';
+}
+
+export interface ReaWebMcpDeclaration {
+  name: string;
+  kind: 'declarative' | 'imperative';
+  trust: 'page-declared-untrusted';
+}
+
+export interface ReaSourceMapRecord {
+  scriptUrl: string;
+  mapUrl: string;
+  status: 'included' | 'partial' | 'fetch_failed' | 'invalid';
+  sourcesCount: number;
+  recoveredFilesCount: number;
+  sha256Prefix?: string;
+  limitation?: string;
+}
+
+export interface ReaRecoveredSourceFile {
+  path: string;
+  content: string;
+  bytes: number;
+}
+
 export interface ExtractionEvidenceMeta {
+  analysisMode?: 'rea-static-bundle' | 'rea-android-metadata';
   frameworkHints: string[];
   stylesheetsInspected: number;
   scriptsDetected: number;
+  scriptsInspected?: number;
+  inlineScriptsAnalyzed?: number;
   sourceMapFilesFound: number;
   recoveredSourcePaths: string[];
+  recoveredSources?: ReaRecoveredSourceFile[];
+  sourceMapDetails?: ReaSourceMapRecord[];
   discoveredRoutes: string[];
+  discoveredEndpoints?: ReaDiscoveredEndpoint[];
+  moduleEdges?: ReaModuleEdge[];
+  storageKeys?: ReaStorageKeyFact[];
+  vendorFingerprints?: ReaVendorFingerprint[];
+  webMcpDeclarations?: ReaWebMcpDeclaration[];
   hasImportMap: boolean;
   hasHydrationData: boolean;
   cssVariables: Record<string, string>;

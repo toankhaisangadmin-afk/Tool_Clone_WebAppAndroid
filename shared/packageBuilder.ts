@@ -43,13 +43,18 @@ export function buildIntegrationPrompt(
   const componentName = toPascalCase(slug);
   const defaultMode = options.isolationStrategy === 'scoped-native' ? 'native' : 'embed';
 
+  const hasRecoveredSources = Boolean(
+    project.extractedData?.extractionEvidence?.recoveredSources?.length
+  );
+
   return `Tôi muốn tích hợp module "${project.sourceMeta.title}" (đã được clone từ ${project.sourceMeta.sourceUrl}) vào ứng dụng AI Studio hiện tại của tôi mà KHÔNG làm xung đột CSS, router, state hay ghi đè file src/App.tsx / package.json gốc.
 
 Tôi đã giải nén thư mục \`src/modules/${slug}/\` từ gói cài đặt vào dự án. Hãy thực hiện đúng các bước sau:
 1. Giữ nguyên toàn bộ file gốc của dự án hiện tại, CHỈ import \`${componentName}\` từ \`./modules/${slug}\`.
 2. Gắn \`<${componentName} mode="${defaultMode}" />\` vào một tab, trang con, hoặc route mới trong giao diện hiện có.
 3. Không sửa global CSS (index.css) vì module đã tự cô lập bằng \`[data-repokit-scope="${slug}"]\`, tiền tố lưu trữ \`repokit_${toSafeIdentifier(slug)}_\`, và chế độ iframe cách ly \`EmbedFrame\`.
-4. Nếu cần dữ liệu thô để tái sử dụng cho phần khác của app, đọc từ \`src/modules/${slug}/data/extracted-data.json\`.`;
+4. Nếu cần dữ liệu thô để tái sử dụng cho phần khác của app, đọc từ \`src/modules/${slug}/data/extracted-data.json\`.
+5. Để xem bằng chứng kỹ thuật REA (route, API endpoints, vendor fingerprints, module graph, storage keys), tham khảo \`src/modules/${slug}/data/rea-evidence.json\`${hasRecoveredSources ? ' và thư mục `recovered-sources/`' : ''}.`;
 }
 
 export function buildPackageVirtualFiles(
@@ -85,8 +90,30 @@ export function buildPackageVirtualFiles(
     },
   };
 
+  const rawEvidence = project.extractedData?.extractionEvidence;
+  const reaEvidencePayload = rawEvidence
+    ? {
+        sourceUrl: project.sourceMeta.sourceUrl,
+        detectedKind: project.sourceMeta.detectedKind,
+        analysisMode: rawEvidence.analysisMode || 'rea-static-bundle',
+        frameworkHints: rawEvidence.frameworkHints || [],
+        vendorFingerprints: rawEvidence.vendorFingerprints || [],
+        discoveredRoutes: rawEvidence.discoveredRoutes || [],
+        discoveredEndpoints: rawEvidence.discoveredEndpoints || [],
+        moduleEdges: rawEvidence.moduleEdges || [],
+        storageKeys: rawEvidence.storageKeys || [],
+        webMcpDeclarations: rawEvidence.webMcpDeclarations || [],
+        sourceMapFilesFound: rawEvidence.sourceMapFilesFound || 0,
+        sourceMapDetails: rawEvidence.sourceMapDetails || [],
+        recoveredSourcePaths: rawEvidence.recoveredSourcePaths || [],
+        recoveredFilesCount: rawEvidence.recoveredSources?.length || 0,
+        cssVariables: rawEvidence.cssVariables || {},
+        limitations: rawEvidence.limitations || [],
+      }
+    : null;
+
   const manifest = {
-    schemaVersion: '1.0',
+    schemaVersion: '1.1',
     packageId: project.id,
     moduleSlug: slug,
     componentName,
@@ -97,6 +124,7 @@ export function buildPackageVirtualFiles(
     entryFile: `src/modules/${slug}/index.tsx`,
     embedFrameFile: `src/modules/${slug}/EmbedFrame.tsx`,
     dataFile: `src/modules/${slug}/data/extracted-data.json`,
+    reaEvidenceFile: `src/modules/${slug}/data/rea-evidence.json`,
     sourceKind: project.sourceMeta.detectedKind,
     sourceUrl: project.sourceMeta.sourceUrl,
     originalOutputStack: project.outputStack,
@@ -352,6 +380,13 @@ Thư mục \`standalone-project/\` trong gói \`.zip\` đã được chuẩn hó
    - \`mode="embed"\` chạy cô lập trong \`iframe\` (\`EmbedFrame.tsx\`).
    - \`mode="native"\` khóa CSS trong \`[data-repokit-scope="${slug}"]\` và dùng tiền tố lưu trữ \`repokit_${safeId}_\`.
 4. Hoặc mở \`AISTUDIO_PROMPT.txt\` dán thẳng vào khung chat AI Studio đích để AI tự động nối module.
+
+---
+
+## Phương án C — Tận dụng dữ liệu phân tích kỹ thuật REA
+
+- \`src/modules/${slug}/data/rea-evidence.json\`: chứa danh sách **Routes**, **API / RPC / WebSocket endpoints**, **Vendor fingerprints**, **Module import graph**, **Storage keys** và **Source-map provenance**.
+${rawEvidence?.recoveredSources?.length ? `- \`recovered-sources/\`: chứa ${rawEvidence.recoveredSources.length} tệp mã nguồn gốc khôi phục từ source-map công khai để đối chiếu logic khi nâng cấp.` : ''}
 `;
 
   const promptTxt = buildIntegrationPrompt(project, options);
@@ -394,8 +429,13 @@ Thư mục \`standalone-project/\` trong gói \`.zip\` đã được chuẩn hó
     },
     {
       path: `src/modules/${slug}/data/extracted-data.json`,
-      description: 'Toàn bộ dữ liệu, nội dung, media URL, bằng chứng kỹ thuật & design tokens',
+      description: 'Toàn bộ dữ liệu, nội dung, media URL & design tokens',
       content: JSON.stringify(extractedPayload, null, 2),
+    },
+    {
+      path: `src/modules/${slug}/data/rea-evidence.json`,
+      description: 'Bằng chứng kỹ thuật REA (routes, API endpoints, vendor fingerprints, module graph)',
+      content: JSON.stringify(reaEvidencePayload, null, 2),
     },
     {
       path: 'AISTUDIO_INTEGRATION_GUIDE.md',
@@ -600,6 +640,16 @@ createRoot(document.getElementById('root')!).render(
   return extras;
 }
 
+function sanitizeZipRelativePath(rawPath: string): string {
+  const parts = rawPath
+    .replace(/\\/g, '/')
+    .replace(/[:\0]/g, '')
+    .split('/')
+    .map((seg) => seg.trim())
+    .filter((seg) => seg && seg !== '.' && seg !== '..');
+  return parts.join('/');
+}
+
 export async function buildPackageZipBytes(
   project: CloneProject,
   options: PackageBuildOptions
@@ -614,7 +664,7 @@ export async function buildPackageZipBytes(
 
   const existingStandalonePaths = new Set<string>();
   for (const file of project.files) {
-    const cleanPath = file.path.replace(/^\/+/, '');
+    const cleanPath = sanitizeZipRelativePath(file.path) || 'file.txt';
     existingStandalonePaths.add(cleanPath.toLowerCase());
     zip.file(`standalone-project/${cleanPath}`, file.content);
   }
@@ -630,10 +680,26 @@ export async function buildPackageZipBytes(
 
   zip.file('standalone-project/preview-standalone.html', project.previewHtml);
 
+  let recoveredZipCount = 0;
+  const recoveredSources = project.extractedData?.extractionEvidence?.recoveredSources || [];
+  const seenRecovered = new Set<string>();
+  for (const rf of recoveredSources) {
+    const safeRel = sanitizeZipRelativePath(rf.path);
+    if (!safeRel || seenRecovered.has(safeRel.toLowerCase())) continue;
+    seenRecovered.add(safeRel.toLowerCase());
+    zip.file(`recovered-sources/${safeRel}`, rf.content);
+    recoveredZipCount += 1;
+  }
+
   const bytes = await zip.generateAsync({ type: 'uint8array' });
   return {
     bytes,
     filename: `${slug}-aistudio-package.zip`,
-    totalFiles: virtualFiles.length + project.files.length + boilerplateFiles.length + 1,
+    totalFiles:
+      virtualFiles.length +
+      project.files.length +
+      boilerplateFiles.length +
+      1 +
+      recoveredZipCount,
   };
 }

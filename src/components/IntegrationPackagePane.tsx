@@ -1,12 +1,16 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Check,
   Copy,
   Database,
   Download,
   FileArchive,
+  FileCode2,
+  GitFork,
   Lock,
+  Network,
   PackageCheck,
+  Route,
   Send,
   ShieldCheck,
 } from 'lucide-react';
@@ -32,6 +36,28 @@ interface IntegrationPackagePaneProps {
   onSubmitAccessRequest: (reason: string) => Promise<void>;
 }
 
+type ReaSubTab = 'overview' | 'graph' | 'sourcemaps';
+
+const SOURCE_MAP_STATUS_LABELS: Record<
+  'included' | 'partial' | 'fetch_failed' | 'invalid',
+  string
+> = {
+  included: 'Có mã nguồn gốc',
+  partial: 'Chỉ có danh sách đường dẫn',
+  fetch_failed: 'Không tải được .map',
+  invalid: 'Định dạng không hợp lệ',
+};
+
+const EDGE_KIND_LABELS: Record<
+  'static_import' | 'dynamic_import' | 'worker_import' | 'require',
+  string
+> = {
+  static_import: 'Static Import',
+  dynamic_import: 'Dynamic Import',
+  worker_import: 'Worker / SW',
+  require: 'CommonJS Require',
+};
+
 export const IntegrationPackagePane: React.FC<IntegrationPackagePaneProps> = ({
   project,
   moduleSlug,
@@ -47,7 +73,13 @@ export const IntegrationPackagePane: React.FC<IntegrationPackagePaneProps> = ({
 }) => {
   const [copiedPrompt, setCopiedPrompt] = useState(false);
   const [copiedJson, setCopiedJson] = useState(false);
-  const [selectedGuideFile, setSelectedGuideFile] = useState<string>('AISTUDIO_INTEGRATION_GUIDE.md');
+  const [copiedReaJson, setCopiedReaJson] = useState(false);
+  const [copiedRecoveredFile, setCopiedRecoveredFile] = useState(false);
+  const [selectedGuideFile, setSelectedGuideFile] = useState<string>(
+    'AISTUDIO_INTEGRATION_GUIDE.md'
+  );
+  const [reaTab, setReaTab] = useState<ReaSubTab>('overview');
+  const [selectedRecoveredPath, setSelectedRecoveredPath] = useState<string>('');
   const [requestReason, setRequestReason] = useState('');
   const [isSendingRequest, setIsSendingRequest] = useState(false);
   const [requestSentMsg, setRequestSentMsg] = useState<string | null>(null);
@@ -83,6 +115,32 @@ export const IntegrationPackagePane: React.FC<IntegrationPackagePaneProps> = ({
     return file?.content || '{}';
   }, [virtualFiles]);
 
+  const reaEvidenceJson = useMemo(() => {
+    const file = virtualFiles.find((f) => f.path.endsWith('rea-evidence.json'));
+    return file?.content || '{}';
+  }, [virtualFiles]);
+
+  const evidence = project.extractedData?.extractionEvidence;
+  const recoveredSources = evidence?.recoveredSources || [];
+
+  useEffect(() => {
+    if (recoveredSources.length > 0) {
+      if (!recoveredSources.some((r) => r.path === selectedRecoveredPath)) {
+        setSelectedRecoveredPath(recoveredSources[0].path);
+      }
+    } else {
+      setSelectedRecoveredPath('');
+    }
+  }, [project.id, recoveredSources, selectedRecoveredPath]);
+
+  const activeRecoveredFile = useMemo(
+    () =>
+      recoveredSources.find((r) => r.path === selectedRecoveredPath) ||
+      recoveredSources[0] ||
+      null,
+    [recoveredSources, selectedRecoveredPath]
+  );
+
   const handleCopyPrompt = async () => {
     try {
       await navigator.clipboard.writeText(integrationPrompt);
@@ -98,6 +156,27 @@ export const IntegrationPackagePane: React.FC<IntegrationPackagePaneProps> = ({
       await navigator.clipboard.writeText(extractedDataJson);
       setCopiedJson(true);
       setTimeout(() => setCopiedJson(false), 1800);
+    } catch {
+      // Ignore
+    }
+  };
+
+  const handleCopyReaJson = async () => {
+    try {
+      await navigator.clipboard.writeText(reaEvidenceJson);
+      setCopiedReaJson(true);
+      setTimeout(() => setCopiedReaJson(false), 1800);
+    } catch {
+      // Ignore
+    }
+  };
+
+  const handleCopyRecoveredFile = async () => {
+    if (!activeRecoveredFile) return;
+    try {
+      await navigator.clipboard.writeText(activeRecoveredFile.content);
+      setCopiedRecoveredFile(true);
+      setTimeout(() => setCopiedRecoveredFile(false), 1800);
     } catch {
       // Ignore
     }
@@ -121,7 +200,9 @@ export const IntegrationPackagePane: React.FC<IntegrationPackagePaneProps> = ({
     setIsSendingRequest(true);
     try {
       await onSubmitAccessRequest(requestReason);
-      setRequestSentMsg(`Đã gửi yêu cầu cấp phép tới Superadmin (${SUPERADMIN_EMAIL}).`);
+      setRequestSentMsg(
+        `Đã gửi yêu cầu cấp phép tới Superadmin (${SUPERADMIN_EMAIL}).`
+      );
       setRequestReason('');
     } finally {
       setIsSendingRequest(false);
@@ -129,6 +210,7 @@ export const IntegrationPackagePane: React.FC<IntegrationPackagePaneProps> = ({
   };
 
   const extracted = project.extractedData;
+  const cssVarEntries = Object.entries(evidence?.cssVariables || {});
 
   return (
     <div className="space-y-6">
@@ -160,7 +242,9 @@ export const IntegrationPackagePane: React.FC<IntegrationPackagePaneProps> = ({
             >
               <Download className="h-4 w-4" />
               <span>
-                {isExporting ? 'Đang tải từ Backend...' : `Tải gói từ Backend (${safeSlug}.zip)`}
+                {isExporting
+                  ? 'Đang tải từ Backend...'
+                  : `Tải gói từ Backend (${safeSlug}.zip)`}
               </span>
             </button>
           ) : (
@@ -191,7 +275,10 @@ export const IntegrationPackagePane: React.FC<IntegrationPackagePaneProps> = ({
               </p>
             )}
 
-            <form onSubmit={handleRequestSubmit} className="mt-3 flex flex-col gap-2 sm:flex-row">
+            <form
+              onSubmit={handleRequestSubmit}
+              className="mt-3 flex flex-col gap-2 sm:flex-row"
+            >
               <input
                 type="text"
                 value={requestReason}
@@ -205,7 +292,9 @@ export const IntegrationPackagePane: React.FC<IntegrationPackagePaneProps> = ({
                 className="inline-flex h-9 items-center justify-center gap-1.5 rounded-lg bg-slate-900 px-3.5 text-xs font-medium text-white hover:bg-slate-800 disabled:opacity-50 whitespace-nowrap shrink-0 dark:bg-blue-600"
               >
                 <Send className="h-3.5 w-3.5" />
-                <span>{isSendingRequest ? 'Đang gửi...' : 'Gửi yêu cầu cấp phép'}</span>
+                <span>
+                  {isSendingRequest ? 'Đang gửi...' : 'Gửi yêu cầu cấp phép'}
+                </span>
               </button>
             </form>
           </div>
@@ -228,7 +317,9 @@ export const IntegrationPackagePane: React.FC<IntegrationPackagePaneProps> = ({
               className="mt-2 h-10 w-full rounded-lg border border-slate-300 bg-white px-3 font-mono text-xs text-slate-900 focus:border-blue-600 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
             />
             <p className="mt-1.5 text-[11px] text-slate-500 dark:text-slate-400">
-              CSS Scope: <span className="font-mono">[data-repokit-scope=&quot;{safeSlug}&quot;]</span> · Storage Prefix:{' '}
+              CSS Scope:{' '}
+              <span className="font-mono">[data-repokit-scope=&quot;{safeSlug}&quot;]</span> ·
+              Storage Prefix:{' '}
               <span className="font-mono">repokit_{safeSlug.replace(/-/g, '_')}_</span>
             </p>
           </div>
@@ -260,7 +351,7 @@ export const IntegrationPackagePane: React.FC<IntegrationPackagePaneProps> = ({
               ))}
             </div>
             <p className="mt-1.5 flex items-center gap-1.5 text-[11px] text-slate-500 dark:text-slate-400">
-              <ShieldCheck className="h-3.5 w-3.5 text-emerald-600 shrink-0" />
+              <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-emerald-600" />
               <span>
                 {isolationStrategy === 'scoped-native'
                   ? 'Render trực tiếp React DOM trong vùng CSS cô lập [data-repokit-scope].'
@@ -271,7 +362,7 @@ export const IntegrationPackagePane: React.FC<IntegrationPackagePaneProps> = ({
         </div>
 
         {/* Ready-to-paste AI Studio Prompt */}
-        <div className="mt-5 rounded-lg border border-slate-200 bg-slate-50 p-4 dark:border-slate-800 dark:bg-slate-900">
+        <div className="mt-5 border-t border-slate-100 pt-4 dark:border-slate-800">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="text-xs font-semibold text-slate-800 dark:text-slate-200">
               Prompt mẫu để tích hợp vào dự án AI Studio đích
@@ -279,7 +370,7 @@ export const IntegrationPackagePane: React.FC<IntegrationPackagePaneProps> = ({
             <button
               type="button"
               onClick={handleCopyPrompt}
-              className="inline-flex items-center gap-1.5 rounded-md border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-100 whitespace-nowrap shrink-0 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+              className="inline-flex items-center gap-1.5 rounded-md border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-100 whitespace-nowrap shrink-0 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
             >
               {copiedPrompt ? (
                 <>
@@ -294,7 +385,7 @@ export const IntegrationPackagePane: React.FC<IntegrationPackagePaneProps> = ({
               )}
             </button>
           </div>
-          <pre className="mt-2.5 whitespace-pre-wrap font-mono text-[11px] leading-relaxed text-slate-600 dark:text-slate-300">
+          <pre className="mt-2.5 rounded-lg bg-slate-50 p-3.5 whitespace-pre-wrap font-mono text-[11px] leading-relaxed text-slate-600 dark:bg-slate-900 dark:text-slate-300">
             {integrationPrompt}
           </pre>
         </div>
@@ -306,8 +397,19 @@ export const IntegrationPackagePane: React.FC<IntegrationPackagePaneProps> = ({
           <div className="flex items-center gap-2">
             <Database className="h-4 w-4 text-blue-600 dark:text-blue-400" />
             <h3 className="font-display text-base font-semibold text-slate-900 dark:text-slate-100">
-              Dữ liệu đã trích xuất từ nguồn ({extracted?.structuredItems?.length || 0} mục ·{' '}
-              {extracted?.sections?.length || 0} phân khu · {extracted?.mediaUrls?.length || 0} tài nguyên ảnh)
+              Dữ liệu đã trích xuất từ nguồn (
+              <span className="tabular-nums">
+                {extracted?.structuredItems?.length || 0}
+              </span>{' '}
+              mục ·{' '}
+              <span className="tabular-nums">
+                {extracted?.sections?.length || 0}
+              </span>{' '}
+              phân khu ·{' '}
+              <span className="tabular-nums">
+                {extracted?.mediaUrls?.length || 0}
+              </span>{' '}
+              tài nguyên ảnh)
             </h3>
           </div>
           <div className="flex items-center gap-2 shrink-0">
@@ -316,7 +418,11 @@ export const IntegrationPackagePane: React.FC<IntegrationPackagePaneProps> = ({
               onClick={handleCopyJson}
               className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap shrink-0 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
             >
-              {copiedJson ? <Check className="h-3.5 w-3.5 text-emerald-600" /> : <Copy className="h-3.5 w-3.5" />}
+              {copiedJson ? (
+                <Check className="h-3.5 w-3.5 text-emerald-600" />
+              ) : (
+                <Copy className="h-3.5 w-3.5" />
+              )}
               <span>{copiedJson ? 'Đã chép JSON' : 'Sao chép JSON'}</span>
             </button>
             {canDownload && (
@@ -332,20 +438,19 @@ export const IntegrationPackagePane: React.FC<IntegrationPackagePaneProps> = ({
           </div>
         </div>
 
-        <div className="mt-4 grid gap-4 md:grid-cols-2">
-          <div className="space-y-2">
+        <div className="mt-4 grid gap-6 md:grid-cols-2">
+          <div>
             <div className="text-xs font-semibold text-slate-500 dark:text-slate-400">
               Danh sách mục dữ liệu trích xuất
             </div>
             {(extracted?.structuredItems || []).length === 0 ? (
-              <p className="text-xs text-slate-500">Không có mục dữ liệu cấu trúc riêng biệt.</p>
+              <p className="mt-2 text-xs text-slate-500">
+                Không có mục dữ liệu cấu trúc riêng biệt.
+              </p>
             ) : (
-              <ul className="max-h-64 space-y-2 overflow-y-auto pr-1">
+              <ul className="mt-2 max-h-64 divide-y divide-slate-100 overflow-y-auto pr-1 dark:divide-slate-800">
                 {extracted.structuredItems.map((item, idx) => (
-                  <li
-                    key={idx}
-                    className="rounded-lg border border-slate-200 bg-slate-50/60 p-3 dark:border-slate-800 dark:bg-slate-900/60"
-                  >
+                  <li key={idx} className="py-2.5 first:pt-0">
                     <div className="flex items-center justify-between gap-2">
                       <span className="text-xs font-semibold text-slate-900 dark:text-slate-100">
                         {item.title}
@@ -365,16 +470,13 @@ export const IntegrationPackagePane: React.FC<IntegrationPackagePaneProps> = ({
             )}
           </div>
 
-          <div className="space-y-2">
+          <div>
             <div className="text-xs font-semibold text-slate-500 dark:text-slate-400">
               Cấu trúc phân khu & Tài nguyên liên kết
             </div>
-            <div className="max-h-64 space-y-2 overflow-y-auto pr-1">
+            <div className="mt-2 max-h-64 divide-y divide-slate-100 overflow-y-auto pr-1 dark:divide-slate-800">
               {(extracted?.sections || []).map((sec, idx) => (
-                <div
-                  key={idx}
-                  className="rounded-lg border border-slate-200 p-3 dark:border-slate-800"
-                >
+                <div key={idx} className="py-2.5 first:pt-0">
                   <div className="text-xs font-semibold text-slate-900 dark:text-slate-100">
                     {sec.heading}
                   </div>
@@ -384,7 +486,7 @@ export const IntegrationPackagePane: React.FC<IntegrationPackagePaneProps> = ({
                 </div>
               ))}
               {(extracted?.mediaUrls || []).length > 0 && (
-                <div className="rounded-lg border border-slate-200 p-3 dark:border-slate-800">
+                <div className="py-2.5">
                   <div className="text-xs font-semibold text-slate-900 dark:text-slate-100">
                     URL tài nguyên đa phương tiện ({extracted.mediaUrls.length})
                   </div>
@@ -400,46 +502,494 @@ export const IntegrationPackagePane: React.FC<IntegrationPackagePaneProps> = ({
             </div>
           </div>
         </div>
+      </section>
 
-        {extracted?.extractionEvidence && (
-          <div className="mt-5 border-t border-slate-100 pt-4 dark:border-slate-800">
-            <div className="text-xs font-semibold text-slate-700 dark:text-slate-300">
-              Bằng chứng phân tích kỹ thuật &amp; giới hạn nguồn
+      {/* REA Reverse-Engineering Evidence Inspector */}
+      {evidence && (
+        <section className="overflow-hidden rounded-xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-950">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-6 py-4 dark:border-slate-800">
+            <div>
+              <div className="flex items-center gap-2 text-slate-900 dark:text-slate-100">
+                <GitFork className="h-4 w-4 text-blue-600 dark:text-blue-400" />
+                <h3 className="font-display text-base font-semibold">
+                  Bằng chứng phân tích kỹ thuật REA
+                </h3>
+              </div>
+              <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-slate-500 tabular-nums dark:text-slate-400">
+                <span>
+                  {evidence.analysisMode === 'rea-android-metadata'
+                    ? 'Siêu dữ liệu Google Play'
+                    : 'Phân tích tĩnh bundle Web'}
+                </span>
+                <span aria-hidden="true">·</span>
+                <span>
+                  {evidence.scriptsInspected ?? 0}/{evidence.scriptsDetected} script ngoài
+                </span>
+                <span aria-hidden="true">·</span>
+                <span>{evidence.inlineScriptsAnalyzed ?? 0} script nội tuyến</span>
+                <span aria-hidden="true">·</span>
+                <span>{evidence.stylesheetsInspected} stylesheet</span>
+                <span aria-hidden="true">·</span>
+                <span>{evidence.sourceMapFilesFound} source-map</span>
+              </div>
             </div>
-            <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-slate-600 tabular-nums dark:text-slate-400">
+
+            <button
+              type="button"
+              onClick={handleCopyReaJson}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap shrink-0 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
+            >
+              {copiedReaJson ? (
+                <Check className="h-3.5 w-3.5 text-emerald-600" />
+              ) : (
+                <Copy className="h-3.5 w-3.5" />
+              )}
               <span>
-                Framework:{' '}
-                <strong className="font-medium text-slate-900 dark:text-slate-100">
-                  {extracted.extractionEvidence.frameworkHints.length > 0
-                    ? extracted.extractionEvidence.frameworkHints.join(', ')
-                    : 'HTML / Chuẩn web'}
-                </strong>
+                {copiedReaJson ? 'Đã chép rea-evidence.json' : 'Sao chép rea-evidence.json'}
               </span>
-              <span aria-hidden="true">·</span>
-              <span>{extracted.extractionEvidence.scriptsDetected} script</span>
-              <span aria-hidden="true">·</span>
-              <span>{extracted.extractionEvidence.stylesheetsInspected} stylesheet đã đọc</span>
-              <span aria-hidden="true">·</span>
-              <span>{extracted.extractionEvidence.sourceMapFilesFound} source-map</span>
-              <span aria-hidden="true">·</span>
-              <span>{extracted.extractionEvidence.discoveredRoutes.length} route nội bộ</span>
+            </button>
+          </div>
+
+          {/* Sub-navigation Tabs */}
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 bg-slate-50/70 px-6 py-2.5 dark:border-slate-800 dark:bg-slate-900/60">
+            <div
+              role="tablist"
+              aria-label="Phân khu bằng chứng kỹ thuật REA"
+              className="inline-flex items-center gap-1 rounded-lg bg-slate-200/70 p-1 dark:bg-slate-900"
+            >
+              <button
+                type="button"
+                role="tab"
+                aria-selected={reaTab === 'overview'}
+                onClick={() => setReaTab('overview')}
+                className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+                  reaTab === 'overview'
+                    ? 'bg-white text-slate-900 shadow-xs dark:bg-slate-800 dark:text-slate-100'
+                    : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200'
+                }`}
+              >
+                <Route className="h-3.5 w-3.5" />
+                <span>
+                  Tổng quan &amp; Route (
+                  <span className="tabular-nums">{evidence.discoveredRoutes.length}</span>)
+                </span>
+              </button>
+
+              <button
+                type="button"
+                role="tab"
+                aria-selected={reaTab === 'graph'}
+                onClick={() => setReaTab('graph')}
+                className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+                  reaTab === 'graph'
+                    ? 'bg-white text-slate-900 shadow-xs dark:bg-slate-800 dark:text-slate-100'
+                    : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200'
+                }`}
+              >
+                <Network className="h-3.5 w-3.5" />
+                <span>
+                  API &amp; Module Graph (
+                  <span className="tabular-nums">
+                    {(evidence.discoveredEndpoints?.length || 0) +
+                      (evidence.moduleEdges?.length || 0)}
+                  </span>
+                  )
+                </span>
+              </button>
+
+              <button
+                type="button"
+                role="tab"
+                aria-selected={reaTab === 'sourcemaps'}
+                onClick={() => setReaTab('sourcemaps')}
+                className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+                  reaTab === 'sourcemaps'
+                    ? 'bg-white text-slate-900 shadow-xs dark:bg-slate-800 dark:text-slate-100'
+                    : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200'
+                }`}
+              >
+                <FileCode2 className="h-3.5 w-3.5" />
+                <span>
+                  Source-Map &amp; Mã khôi phục (
+                  <span className="tabular-nums">{recoveredSources.length}</span>)
+                </span>
+              </button>
             </div>
-            {extracted.extractionEvidence.recoveredSourcePaths.length > 0 && (
-              <div className="mt-2 font-mono text-[11px] text-slate-500 dark:text-slate-400">
-                Module khôi phục từ source-map:{' '}
-                {extracted.extractionEvidence.recoveredSourcePaths.slice(0, 6).join(', ')}
+
+            <span className="font-mono text-[11px] text-slate-500 tabular-nums dark:text-slate-400">
+              Import Map: {evidence.hasImportMap ? 'Có' : 'Không'} · Hydration:{' '}
+              {evidence.hasHydrationData ? 'Có' : 'Không'}
+            </span>
+          </div>
+
+          <div className="p-6">
+            {reaTab === 'overview' && (
+              <div className="space-y-6">
+                <div className="grid gap-6 md:grid-cols-2">
+                  <div>
+                    <h4 className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+                      Nhận diện Runtime &amp; Framework (Vendor Fingerprints)
+                    </h4>
+                    {(evidence.vendorFingerprints?.length || 0) === 0 &&
+                    evidence.frameworkHints.length === 0 ? (
+                      <p className="mt-2 text-xs text-slate-500">
+                        Không phát hiện dấu hiệu framework hoặc bundler đặc thù.
+                      </p>
+                    ) : (
+                      <ul className="mt-2 divide-y divide-slate-100 text-xs dark:divide-slate-800">
+                        {(evidence.vendorFingerprints &&
+                        evidence.vendorFingerprints.length > 0
+                          ? evidence.vendorFingerprints
+                          : evidence.frameworkHints.map((name) => ({
+                              name,
+                              detector: 'html-hint',
+                              confidence: 'medium' as const,
+                              kind: 'vendor_fingerprint' as const,
+                            }))
+                        ).map((vf, idx) => (
+                          <li
+                            key={`${vf.name}-${idx}`}
+                            className="flex items-center justify-between gap-3 py-2"
+                          >
+                            <span className="font-medium text-slate-900 dark:text-slate-100">
+                              {vf.name}
+                            </span>
+                            <span className="font-mono text-[11px] text-slate-500 dark:text-slate-400">
+                              {vf.detector} ·{' '}
+                              {vf.confidence === 'high' ? 'Tin cậy cao' : 'Trung bình'}
+                            </span>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </div>
+
+                  <div>
+                    <h4 className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+                      Đường dẫn Route đã phát hiện ({evidence.discoveredRoutes.length})
+                    </h4>
+                    {evidence.discoveredRoutes.length === 0 ? (
+                      <p className="mt-2 text-xs text-slate-500">
+                        Chưa ghi nhận đường dẫn route nội bộ nào ngoài trang gốc.
+                      </p>
+                    ) : (
+                      <ul className="mt-2 max-h-56 divide-y divide-slate-100 overflow-y-auto font-mono text-xs dark:divide-slate-800">
+                        {evidence.discoveredRoutes.map((r, idx) => (
+                          <li
+                            key={`${r}-${idx}`}
+                            className="truncate py-1.5 text-slate-700 dark:text-slate-300"
+                          >
+                            {r}
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </div>
+                </div>
+
+                {cssVarEntries.length > 0 && (
+                  <div className="border-t border-slate-100 pt-5 dark:border-slate-800">
+                    <h4 className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+                      Biến CSS trích xuất từ Stylesheet ({cssVarEntries.length})
+                    </h4>
+                    <div className="mt-2 max-h-48 overflow-y-auto">
+                      <table className="w-full text-left font-mono text-[11px]">
+                        <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                          {cssVarEntries.map(([varName, varVal]) => (
+                            <tr key={varName}>
+                              <td className="py-1.5 pr-4 font-medium text-slate-800 dark:text-slate-200">
+                                {varName}
+                              </td>
+                              <td className="py-1.5 text-slate-600 dark:text-slate-400">
+                                <span className="inline-flex items-center gap-2">
+                                  {/^#[0-9a-fA-F]{3,8}$/.test(varVal) && (
+                                    <span
+                                      className="inline-block h-3 w-3 shrink-0 rounded-xs border border-slate-300 dark:border-slate-700"
+                                      style={{ backgroundColor: varVal }}
+                                    />
+                                  )}
+                                  <span>{varVal}</span>
+                                </span>
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                )}
+
+                {evidence.webMcpDeclarations &&
+                  evidence.webMcpDeclarations.length > 0 && (
+                    <div className="border-t border-slate-100 pt-5 dark:border-slate-800">
+                      <h4 className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+                        Khai báo WebMCP phát hiện thụ động (Chưa xác thực / Không tin cậy mặc định)
+                      </h4>
+                      <ul className="mt-2 divide-y divide-slate-100 text-xs dark:divide-slate-800">
+                        {evidence.webMcpDeclarations.map((tool, idx) => (
+                          <li
+                            key={`${tool.name}-${idx}`}
+                            className="flex items-center justify-between gap-3 py-1.5"
+                          >
+                            <span className="font-mono font-medium text-slate-900 dark:text-slate-100">
+                              {tool.name}
+                            </span>
+                            <span className="text-[11px] text-amber-700 dark:text-amber-400">
+                              {tool.kind === 'declarative' ? 'HTML Form' : 'Imperative JS'} ·
+                              Tuyên bố từ trang gốc
+                            </span>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+
+                {evidence.limitations.length > 0 && (
+                  <div className="border-t border-slate-100 pt-4 dark:border-slate-800">
+                    <h4 className="text-xs font-semibold text-amber-800 dark:text-amber-300">
+                      Nguồn gốc dữ liệu &amp; giới hạn phân tích (Provenance)
+                    </h4>
+                    <ul className="mt-2 list-disc space-y-1 pl-4 text-xs leading-relaxed text-slate-600 dark:text-slate-400">
+                      {evidence.limitations.map((lim, idx) => (
+                        <li key={idx}>{lim}</li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
               </div>
             )}
-            {extracted.extractionEvidence.limitations.length > 0 && (
-              <ul className="mt-2 list-disc space-y-1 pl-4 text-[11px] text-amber-700 dark:text-amber-400">
-                {extracted.extractionEvidence.limitations.map((lim, idx) => (
-                  <li key={idx}>{lim}</li>
-                ))}
-              </ul>
+
+            {reaTab === 'graph' && (
+              <div className="space-y-6">
+                <div>
+                  <h4 className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+                    API / RPC / WebSocket Endpoints phát hiện tĩnh (
+                    {evidence.discoveredEndpoints?.length || 0})
+                  </h4>
+                  {!evidence.discoveredEndpoints ||
+                  evidence.discoveredEndpoints.length === 0 ? (
+                    <p className="mt-2 text-xs text-slate-500">
+                      Chưa ghi nhận lệnh gọi fetch, axios, XHR hoặc WebSocket trong phần script đã đọc.
+                    </p>
+                  ) : (
+                    <div className="mt-2 max-h-64 overflow-auto">
+                      <table className="w-full text-left text-xs">
+                        <thead className="border-b border-slate-200 text-[11px] text-slate-500 dark:border-slate-800 dark:text-slate-400">
+                          <tr>
+                            <th className="py-2 pr-3 font-medium">Phương thức</th>
+                            <th className="py-2 pr-3 font-medium">Endpoint</th>
+                            <th className="py-2 pr-3 font-medium">Cơ chế</th>
+                            <th className="py-2 font-medium">Script nguồn</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-100 font-mono text-[11px] dark:divide-slate-800">
+                          {evidence.discoveredEndpoints.map((ep, idx) => (
+                            <tr key={`${ep.value}-${idx}`}>
+                              <td className="py-2 pr-3 font-semibold text-blue-700 whitespace-nowrap dark:text-blue-400">
+                                {ep.method || 'PATH'}
+                              </td>
+                              <td className="max-w-xs truncate py-2 pr-3 text-slate-900 dark:text-slate-100">
+                                {ep.value}
+                              </td>
+                              <td className="py-2 pr-3 text-slate-500 whitespace-nowrap dark:text-slate-400">
+                                {ep.mechanism}
+                              </td>
+                              <td className="py-2 text-slate-500 whitespace-nowrap dark:text-slate-400">
+                                {ep.sourceScript}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </div>
+
+                <div className="grid gap-6 border-t border-slate-100 pt-5 md:grid-cols-2 dark:border-slate-800">
+                  <div>
+                    <h4 className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+                      Đồ thị Import / Chunk ({evidence.moduleEdges?.length || 0})
+                    </h4>
+                    {!evidence.moduleEdges || evidence.moduleEdges.length === 0 ? (
+                      <p className="mt-2 text-xs text-slate-500">
+                        Không ghi nhận cạnh import/require tĩnh trong phạm vi quét.
+                      </p>
+                    ) : (
+                      <ul className="mt-2 max-h-56 divide-y divide-slate-100 overflow-y-auto font-mono text-[11px] dark:divide-slate-800">
+                        {evidence.moduleEdges.map((edge, idx) => (
+                          <li key={`${edge.specifier}-${idx}`} className="py-2">
+                            <div className="flex items-center justify-between gap-2 text-slate-500 dark:text-slate-400">
+                              <span>{EDGE_KIND_LABELS[edge.kind]}</span>
+                              <span className="truncate">{edge.from}</span>
+                            </div>
+                            <div className="mt-0.5 truncate text-slate-900 dark:text-slate-100">
+                              {edge.specifier}
+                            </div>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </div>
+
+                  <div>
+                    <h4 className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+                      Khóa lưu trữ trình duyệt (Storage Keys:{' '}
+                      {evidence.storageKeys?.length || 0})
+                    </h4>
+                    {!evidence.storageKeys || evidence.storageKeys.length === 0 ? (
+                      <p className="mt-2 text-xs text-slate-500">
+                        Không thấy khóa localStorage hoặc sessionStorage tường minh.
+                      </p>
+                    ) : (
+                      <ul className="mt-2 max-h-56 divide-y divide-slate-100 overflow-y-auto font-mono text-[11px] dark:divide-slate-800">
+                        {evidence.storageKeys.map((sk, idx) => (
+                          <li
+                            key={`${sk.key}-${idx}`}
+                            className="flex items-center justify-between gap-3 py-2"
+                          >
+                            <span className="truncate text-slate-900 dark:text-slate-100">
+                              {sk.key}
+                            </span>
+                            <span className="shrink-0 text-slate-500 dark:text-slate-400">
+                              {sk.storage} · {sk.operation}
+                            </span>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {reaTab === 'sourcemaps' && (
+              <div className="space-y-6">
+                <div>
+                  <h4 className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+                    Trạng thái Source-Map (.map) theo từng bundle
+                  </h4>
+                  {!evidence.sourceMapDetails ||
+                  evidence.sourceMapDetails.length === 0 ? (
+                    <p className="mt-2 text-xs text-slate-500">
+                      Trang đích không công khai tệp source-map nào trong các script đã kiểm tra.
+                    </p>
+                  ) : (
+                    <div className="mt-2 overflow-x-auto">
+                      <table className="w-full text-left text-xs">
+                        <thead className="border-b border-slate-200 text-[11px] text-slate-500 dark:border-slate-800 dark:text-slate-400">
+                          <tr>
+                            <th className="py-2 pr-3 font-medium">Map URL</th>
+                            <th className="py-2 pr-3 font-medium">Trạng thái</th>
+                            <th className="py-2 pr-3 font-medium text-right">Sources</th>
+                            <th className="py-2 pr-3 font-medium text-right">Đã khôi phục</th>
+                            <th className="py-2 font-medium">SHA-256</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-100 font-mono text-[11px] dark:divide-slate-800">
+                          {evidence.sourceMapDetails.map((sm, idx) => (
+                            <tr key={`${sm.mapUrl}-${idx}`}>
+                              <td className="max-w-xs truncate py-2 pr-3 text-slate-900 dark:text-slate-100">
+                                {sm.mapUrl}
+                              </td>
+                              <td className="py-2 pr-3 font-sans text-slate-600 whitespace-nowrap dark:text-slate-300">
+                                {SOURCE_MAP_STATUS_LABELS[sm.status]}
+                              </td>
+                              <td className="py-2 pr-3 text-right tabular-nums text-slate-700 dark:text-slate-300">
+                                {sm.sourcesCount}
+                              </td>
+                              <td className="py-2 pr-3 text-right tabular-nums text-slate-700 dark:text-slate-300">
+                                {sm.recoveredFilesCount}
+                              </td>
+                              <td className="py-2 text-slate-500 dark:text-slate-400">
+                                {sm.sha256Prefix || '—'}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </div>
+
+                {recoveredSources.length > 0 ? (
+                  <div className="border-t border-slate-100 pt-5 dark:border-slate-800">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <h4 className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+                        Mã nguồn gốc khôi phục từ Source-Map ({recoveredSources.length} tệp — lưu kèm trong{' '}
+                        <span className="font-mono">recovered-sources/</span>)
+                      </h4>
+                      {activeRecoveredFile && (
+                        <button
+                          type="button"
+                          onClick={handleCopyRecoveredFile}
+                          className="inline-flex items-center gap-1.5 rounded-md border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap shrink-0 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+                        >
+                          {copiedRecoveredFile ? (
+                            <Check className="h-3.5 w-3.5 text-emerald-600" />
+                          ) : (
+                            <Copy className="h-3.5 w-3.5" />
+                          )}
+                          <span>
+                            {copiedRecoveredFile ? 'Đã sao chép tệp' : 'Sao chép tệp'}
+                          </span>
+                        </button>
+                      )}
+                    </div>
+
+                    <div className="mt-3 grid overflow-hidden rounded-lg border border-slate-200 md:grid-cols-[260px_1fr] dark:border-slate-800">
+                      <ul className="max-h-80 overflow-y-auto border-b border-slate-200 bg-slate-50 p-2 space-y-1 md:border-b-0 md:border-r dark:border-slate-800 dark:bg-slate-900">
+                        {recoveredSources.map((rf) => (
+                          <li key={rf.path}>
+                            <button
+                              type="button"
+                              onClick={() => setSelectedRecoveredPath(rf.path)}
+                              className={`w-full rounded-md px-2.5 py-2 text-left transition-colors ${
+                                activeRecoveredFile?.path === rf.path
+                                  ? 'bg-white text-blue-600 ring-1 ring-slate-200 dark:bg-slate-800 dark:text-blue-400 dark:ring-slate-700'
+                                  : 'text-slate-700 hover:bg-slate-200/60 dark:text-slate-300 dark:hover:bg-slate-800'
+                              }`}
+                            >
+                              <div className="truncate font-mono text-xs font-medium">
+                                {rf.path}
+                              </div>
+                              <div className="mt-0.5 font-mono text-[11px] text-slate-500 tabular-nums dark:text-slate-400">
+                                {rf.bytes.toLocaleString('vi-VN')} bytes
+                              </div>
+                            </button>
+                          </li>
+                        ))}
+                      </ul>
+
+                      {activeRecoveredFile && (
+                        <div className="max-h-80 overflow-auto bg-slate-950 p-4 font-mono text-xs leading-6 text-slate-200">
+                          <pre className="whitespace-pre-wrap">
+                            {activeRecoveredFile.content}
+                          </pre>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                ) : (
+                  evidence.recoveredSourcePaths.length > 0 && (
+                    <div className="border-t border-slate-100 pt-5 dark:border-slate-800">
+                      <h4 className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+                        Danh sách đường dẫn module gốc ({evidence.recoveredSourcePaths.length})
+                      </h4>
+                      <ul className="mt-2 max-h-48 divide-y divide-slate-100 overflow-y-auto font-mono text-[11px] text-slate-600 dark:divide-slate-800 dark:text-slate-400">
+                        {evidence.recoveredSourcePaths.map((p, idx) => (
+                          <li key={`${p}-${idx}`} className="truncate py-1.5">
+                            {p}
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  )
+                )}
+              </div>
             )}
           </div>
-        )}
-      </section>
+        </section>
+      )}
 
       {/* Package Tree & Integration Guide Preview */}
       <section className="overflow-hidden rounded-xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-950">
@@ -451,7 +1001,7 @@ export const IntegrationPackagePane: React.FC<IntegrationPackagePaneProps> = ({
             </h3>
           </div>
           <span className="font-mono text-xs text-slate-500 tabular-nums dark:text-slate-400">
-            {virtualFiles.length + project.files.length + 1} tệp trong gói
+            {virtualFiles.length + project.files.length + 1 + recoveredSources.length} tệp trong gói
           </span>
         </div>
 
@@ -478,6 +1028,11 @@ export const IntegrationPackagePane: React.FC<IntegrationPackagePaneProps> = ({
             <li className="px-2.5 pt-2 text-[11px] font-medium text-slate-400">
               + standalone-project/ ({project.files.length + 1} tệp mã nguồn gốc)
             </li>
+            {recoveredSources.length > 0 && (
+              <li className="px-2.5 pb-1 text-[11px] font-medium text-slate-400">
+                + recovered-sources/ ({recoveredSources.length} tệp khôi phục)
+              </li>
+            )}
           </ul>
 
           {activePreviewFile && (

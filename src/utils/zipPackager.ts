@@ -1,4 +1,4 @@
-import type { CloneProject, IsolationStrategy } from '../types/clone';
+import type { CloneProject, IsolationStrategy, PackageLayout } from '../types/clone';
 
 export {
   buildIntegrationPrompt,
@@ -7,14 +7,16 @@ export {
   type PackageBuildOptions,
   type VirtualPackageFile,
 } from '../../shared/packageBuilder';
+export { buildCloudflareBlueprintProject } from '../../shared/cloudflareBlueprintBuilder';
 
 export async function downloadProtectedPackageFromBackend(params: {
   idToken: string;
   project: CloneProject;
   moduleSlug: string;
   isolationStrategy: IsolationStrategy;
+  packageLayout?: PackageLayout;
 }): Promise<{ blob: Blob; filename: string }> {
-  const { idToken, project, moduleSlug, isolationStrategy } = params;
+  const { idToken, project, moduleSlug, isolationStrategy, packageLayout } = params;
 
   const res = await fetch('/api/packages/download', {
     method: 'POST',
@@ -26,6 +28,7 @@ export async function downloadProtectedPackageFromBackend(params: {
       project,
       moduleSlug,
       isolationStrategy,
+      packageLayout,
     }),
   });
 

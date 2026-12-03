@@ -1,9 +1,17 @@
 import JSZip from 'jszip';
-import type { CloneProject, IsolationStrategy } from '../src/types/clone.ts';
+import type { CloneProject, IsolationStrategy, PackageLayout } from '../src/types/clone.ts';
+import {
+  buildCloudflareBlueprintSupportFiles,
+  buildCloudflareDeployMd,
+  buildReadmeMd,
+  CLOUDFLARE_AI_BLUEPRINT_DOC,
+  type BlueprintScaffoldOptions,
+} from './cloudflareBlueprintBuilder.ts';
 
 export interface PackageBuildOptions {
   moduleSlug: string;
   isolationStrategy: IsolationStrategy;
+  packageLayout?: PackageLayout;
 }
 
 export interface VirtualPackageFile {
@@ -57,11 +65,31 @@ Tôi đã giải nén thư mục \`src/modules/${slug}/\` từ gói cài đặt 
 5. Để xem bằng chứng kỹ thuật REA (route, API endpoints, vendor fingerprints, module graph, storage keys), tham khảo \`src/modules/${slug}/data/rea-evidence.json\`${hasRecoveredSources ? ' và thư mục `recovered-sources/`' : ''}.`;
 }
 
+function buildBlueprintOpts(project: CloneProject, slug: string): BlueprintScaffoldOptions {
+  const colors = project.blueprint?.designTokens?.colors || [];
+  return {
+    slug,
+    title: project.sourceMeta?.title || slug,
+    subtitle:
+      project.sourceMeta?.subtitle ||
+      project.extractedData?.rawDescription ||
+      `Ứng dụng ${project.sourceMeta?.title || slug} chuẩn AI Studio + Cloudflare Full-Stack.`,
+    superadminEmail: 'toankhaisangadmin@gmail.com',
+    primaryColor: colors[0]?.hex || '#2563EB',
+    catalogItems: (project.extractedData?.structuredItems || []).slice(0, 8).map((item) => ({
+      title: item.title,
+      description: item.description,
+      meta: item.meta,
+    })),
+  };
+}
+
 export function buildPackageVirtualFiles(
   project: CloneProject,
   options: PackageBuildOptions
 ): VirtualPackageFile[] {
   const slug = sanitizeModuleSlug(options.moduleSlug);
+  const blueprintOpts = buildBlueprintOpts(project, slug);
   const safeId = toSafeIdentifier(slug);
   const componentName = toPascalCase(slug);
   const defaultMode = options.isolationStrategy === 'scoped-native' ? 'native' : 'embed';
@@ -438,6 +466,27 @@ ${rawEvidence?.recoveredSources?.length ? `- \`recovered-sources/\`: chứa ${ra
       content: JSON.stringify(reaEvidencePayload, null, 2),
     },
     {
+      path: 'README.md',
+      description: 'Hướng dẫn cài đặt nhanh trong Google AI Studio, Local Dev & cấu trúc thư mục',
+      content:
+        project.files.find((f) => f.path === 'README.md')?.content ||
+        buildReadmeMd(blueprintOpts),
+    },
+    {
+      path: 'CLOUDFLARE_DEPLOY.md',
+      description: 'Lệnh Wrangler từng bước (D1 · R2 · KV · Secrets · GitHub Actions CI/CD)',
+      content:
+        project.files.find((f) => f.path === 'CLOUDFLARE_DEPLOY.md')?.content ||
+        buildCloudflareDeployMd(blueprintOpts),
+    },
+    {
+      path: 'AI_STUDIO_BLUEPRINT.md',
+      description: 'Quy chuẩn kiến trúc Cloudflare Full-Stack + Gmail Auth (AI Studio Blueprint)',
+      content:
+        project.files.find((f) => f.path === 'AI_STUDIO_BLUEPRINT.md')?.content ||
+        CLOUDFLARE_AI_BLUEPRINT_DOC,
+    },
+    {
       path: 'AISTUDIO_INTEGRATION_GUIDE.md',
       description: 'Hướng dẫn đầy đủ AI Studio Publish, GitHub -> Cloudflare & tích hợp module',
       content: guideMd,
@@ -468,6 +517,7 @@ function buildStandaloneBoilerplateFiles(
     project.sourceMeta.subtitle ||
     project.extractedData?.rawDescription ||
     `Ứng dụng ${titleSafe} được đóng gói từ Repokit.`;
+  const blueprintOpts = buildBlueprintOpts(project, slug);
 
   addIfMissing(
     'metadata.json',
@@ -482,11 +532,6 @@ function buildStandaloneBoilerplateFiles(
     )
   );
 
-  addIfMissing('wrangler.toml', `name = "${slug}"\ncompatibility_date = "2025-03-01"\npages_build_output_dir = "dist"\n`);
-  addIfMissing('.node-version', '22\n');
-  addIfMissing('.gitignore', 'node_modules\ndist\n.env\n.env.local\n');
-  addIfMissing('.env.example', '# Đặt biến môi trường tại đây nếu cần kết nối API bổ sung\n');
-
   addIfMissing(
     'package.json',
     JSON.stringify(
@@ -496,18 +541,25 @@ function buildStandaloneBoilerplateFiles(
         version: '1.0.0',
         type: 'module',
         scripts: {
-          dev: 'vite',
+          dev: 'tsx server.ts',
           build: 'vite build',
+          start: 'tsx server.ts',
           preview: 'vite preview',
           lint: 'tsc --noEmit',
         },
         dependencies: {
+          dotenv: '^16.4.7',
+          express: '^4.21.2',
+          firebase: '^11.6.0',
           'lucide-react': '^0.546.0',
           react: '^19.0.1',
           'react-dom': '^19.0.1',
+          tsx: '^4.19.2',
         },
         devDependencies: {
           '@tailwindcss/vite': '^4.3.3',
+          '@types/express': '^4.17.21',
+          '@types/node': '^22.14.0',
           '@types/react': '^19.0.10',
           '@types/react-dom': '^19.0.10',
           '@vitejs/plugin-react': '^4.5.2',
@@ -538,7 +590,7 @@ function buildStandaloneBoilerplateFiles(
           noEmit: true,
           jsx: 'react-jsx',
         },
-        include: ['src'],
+        include: ['src', 'cloudflare', 'server.ts'],
         exclude: ['dist'],
       },
       null,
@@ -558,7 +610,8 @@ export default defineConfig({
 `
   );
 
-  addIfMissing('src/index.css', `@import "tailwindcss";\n`);
+  addIfMissing('src/vite-env.d.ts', `/// <reference types="vite/client" />\n`);
+  addIfMissing('src/index.css', `@import "tailwindcss";\n@custom-variant dark (&:where(.dark, .dark *));\n`);
 
   // For Android Kotlin projects, provide a runnable web showcase entry so AI Studio Publish & Cloudflare Pages succeed cleanly
   if (project.sourceMeta.detectedKind === 'android') {
@@ -589,11 +642,14 @@ export default function App() {
     `import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import App from './App';
+import { ErrorBoundary } from './components/ErrorBoundary';
 import './index.css';
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <App />
+    <ErrorBoundary>
+      <App />
+    </ErrorBoundary>
   </StrictMode>
 );
 `
@@ -617,25 +673,11 @@ createRoot(document.getElementById('root')!).render(
 `
   );
 
-  addIfMissing(
-    'HUONG_DAN_AISTUDIO_GITHUB_CLOUDFLARE.md',
-    `# Hướng dẫn đưa "${titleSafe}" lên AI Studio, GitHub và Cloudflare Pages
-
-## 1. Publish trực tiếp trong Google AI Studio
-1. Giải nén file \`.zip\` và mở thư mục \`standalone-project/\`.
-2. Đưa toàn bộ tệp trong \`standalone-project/\` vào dự án Google AI Studio mới (đã có sẵn \`metadata.json\`, \`vite.config.ts\`, \`package.json\`).
-3. Bấm chạy kiểm tra giao diện rồi chọn **Publish** trong AI Studio.
-
-## 2. Đẩy từ AI Studio lên GitHub → Cloudflare Pages
-1. Export / Push dự án lên GitHub repository của bạn.
-2. Mở **Cloudflare Dashboard → Workers & Pages → Create → Pages → Connect to Git**.
-3. Chọn repository GitHub và nhập thông số build:
-   - **Framework preset**: \`Vite\`
-   - **Build command**: \`npm run build\`
-   - **Build output directory**: \`dist\`
-4. Hệ thống đã kèm sẵn \`.node-version\` (Node 22) và \`wrangler.toml\` để build không lỗi.
-`
-  );
+  // Add full Cloudflare Workers + D1 + R2 + KV + Gmail Auth + GitHub Actions + README/.md blueprint files
+  const cfSupportFiles = buildCloudflareBlueprintSupportFiles(blueprintOpts);
+  for (const cfFile of cfSupportFiles) {
+    addIfMissing(cfFile.path, cfFile.content);
+  }
 
   return extras;
 }
@@ -656,50 +698,85 @@ export async function buildPackageZipBytes(
 ): Promise<{ bytes: Uint8Array; filename: string; totalFiles: number }> {
   const zip = new JSZip();
   const slug = sanitizeModuleSlug(options.moduleSlug);
+  const layout: PackageLayout =
+    options.packageLayout || project.defaultPackageLayout || 'hybrid-module';
   const virtualFiles = buildPackageVirtualFiles(project, options);
 
-  for (const vf of virtualFiles) {
-    zip.file(vf.path, vf.content);
+  const writtenPaths = new Set<string>();
+  const writeZipFile = (relPath: string, content: string, overwrite = true) => {
+    const clean = sanitizeZipRelativePath(relPath);
+    if (!clean) return;
+    const key = clean.toLowerCase();
+    if (!overwrite && writtenPaths.has(key)) return;
+    zip.file(clean, content);
+    writtenPaths.add(key);
+  };
+
+  if (layout === 'aistudio-root') {
+    const existingRootPaths = new Set<string>();
+    for (const file of project.files) {
+      const cleanPath = sanitizeZipRelativePath(file.path) || 'file.txt';
+      existingRootPaths.add(cleanPath.toLowerCase());
+      writeZipFile(cleanPath, file.content, true);
+    }
+
+    const boilerplateFiles = buildStandaloneBoilerplateFiles(
+      project,
+      slug,
+      existingRootPaths
+    );
+    for (const bf of boilerplateFiles) {
+      writeZipFile(bf.path, bf.content, false);
+    }
+
+    for (const vf of virtualFiles) {
+      if (
+        vf.path === 'README.md' ||
+        vf.path === 'CLOUDFLARE_DEPLOY.md' ||
+        vf.path === 'AI_STUDIO_BLUEPRINT.md' ||
+        vf.path === 'AISTUDIO_INTEGRATION_GUIDE.md' ||
+        vf.path === 'AISTUDIO_PROMPT.txt'
+      ) {
+        writeZipFile(vf.path, vf.content, false);
+      }
+    }
+
+    writeZipFile('preview-standalone.html', project.previewHtml, false);
+  } else {
+    for (const vf of virtualFiles) {
+      writeZipFile(vf.path, vf.content, true);
+    }
+
+    const existingStandalonePaths = new Set<string>();
+    for (const file of project.files) {
+      const cleanPath = sanitizeZipRelativePath(file.path) || 'file.txt';
+      existingStandalonePaths.add(cleanPath.toLowerCase());
+      writeZipFile(`standalone-project/${cleanPath}`, file.content, true);
+    }
+
+    const boilerplateFiles = buildStandaloneBoilerplateFiles(
+      project,
+      slug,
+      existingStandalonePaths
+    );
+    for (const bf of boilerplateFiles) {
+      writeZipFile(`standalone-project/${bf.path}`, bf.content, false);
+    }
+
+    writeZipFile('standalone-project/preview-standalone.html', project.previewHtml, false);
   }
 
-  const existingStandalonePaths = new Set<string>();
-  for (const file of project.files) {
-    const cleanPath = sanitizeZipRelativePath(file.path) || 'file.txt';
-    existingStandalonePaths.add(cleanPath.toLowerCase());
-    zip.file(`standalone-project/${cleanPath}`, file.content);
-  }
-
-  const boilerplateFiles = buildStandaloneBoilerplateFiles(
-    project,
-    slug,
-    existingStandalonePaths
-  );
-  for (const bf of boilerplateFiles) {
-    zip.file(`standalone-project/${bf.path}`, bf.content);
-  }
-
-  zip.file('standalone-project/preview-standalone.html', project.previewHtml);
-
-  let recoveredZipCount = 0;
   const recoveredSources = project.extractedData?.extractionEvidence?.recoveredSources || [];
-  const seenRecovered = new Set<string>();
   for (const rf of recoveredSources) {
     const safeRel = sanitizeZipRelativePath(rf.path);
-    if (!safeRel || seenRecovered.has(safeRel.toLowerCase())) continue;
-    seenRecovered.add(safeRel.toLowerCase());
-    zip.file(`recovered-sources/${safeRel}`, rf.content);
-    recoveredZipCount += 1;
+    if (!safeRel) continue;
+    writeZipFile(`recovered-sources/${safeRel}`, rf.content, false);
   }
 
   const bytes = await zip.generateAsync({ type: 'uint8array' });
   return {
     bytes,
     filename: `${slug}-aistudio-package.zip`,
-    totalFiles:
-      virtualFiles.length +
-      project.files.length +
-      boilerplateFiles.length +
-      1 +
-      recoveredZipCount,
+    totalFiles: writtenPaths.size,
   };
 }

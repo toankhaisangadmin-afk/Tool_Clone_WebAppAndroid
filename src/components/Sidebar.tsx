@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import {
   Archive,
+  Layers,
   Plus,
   Search,
   Trash2,
@@ -18,6 +19,7 @@ interface SidebarProps {
   onDeleteProject: (id: string) => void;
   onSelectPreset: (target: string, mode: 'web' | 'android') => void;
   onOpenLibrary: () => void;
+  onOpenBlueprintStarter: () => void;
   isLibraryOpen: boolean;
   libraryCount: number;
   mobileOpen: boolean;
@@ -64,6 +66,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onDeleteProject,
   onSelectPreset,
   onOpenLibrary,
+  onOpenBlueprintStarter,
   isLibraryOpen,
   libraryCount,
   mobileOpen,
@@ -135,6 +138,21 @@ export const Sidebar: React.FC<SidebarProps> = ({
           <span className="font-mono tabular-nums text-[11px] opacity-80">
             {libraryCount}
           </span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => {
+            onOpenBlueprintStarter();
+            onCloseMobile();
+          }}
+          className="flex w-full items-center justify-between rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-xs font-medium text-slate-700 transition-colors hover:border-blue-500 hover:text-blue-600 whitespace-nowrap shrink-0 dark:border-slate-800 dark:bg-slate-950 dark:text-slate-200 dark:hover:border-blue-500 dark:hover:text-blue-400"
+        >
+          <span className="flex items-center gap-2">
+            <Layers className="h-3.5 w-3.5 shrink-0 text-blue-600 dark:text-blue-400" />
+            <span>Khung AI Studio + Cloudflare</span>
+          </span>
+          <span className="font-mono text-[10px] text-slate-400">.zip</span>
         </button>
       </div>
 

@@ -4,7 +4,7 @@ import {
   verifyFirebaseIdToken,
 } from '../../../shared/firebaseAuthVerify.ts';
 import { buildPackageZipBytes } from '../../../shared/packageBuilder.ts';
-import type { CloneProject, IsolationStrategy } from '../../../src/types/clone.ts';
+import type { CloneProject, IsolationStrategy, PackageLayout } from '../../../src/types/clone.ts';
 
 interface CloudflarePagesContext {
   request: Request;
@@ -14,6 +14,7 @@ interface DownloadBody {
   project?: CloneProject;
   moduleSlug?: string;
   isolationStrategy?: IsolationStrategy;
+  packageLayout?: PackageLayout;
 }
 
 export async function onRequestPost(context: CloudflarePagesContext): Promise<Response> {
@@ -47,7 +48,7 @@ export async function onRequestPost(context: CloudflarePagesContext): Promise<Re
     }
 
     const body = (await context.request.json().catch(() => ({}))) as DownloadBody;
-    const { project, moduleSlug, isolationStrategy = 'hybrid-safe' } = body;
+    const { project, moduleSlug, isolationStrategy = 'hybrid-safe', packageLayout } = body;
 
     if (!project || !project.id) {
       return new Response(
@@ -56,10 +57,16 @@ export async function onRequestPost(context: CloudflarePagesContext): Promise<Re
       );
     }
 
+    const safeLayout: PackageLayout | undefined =
+      packageLayout === 'aistudio-root' || packageLayout === 'hybrid-module'
+        ? packageLayout
+        : undefined;
+
     const effectiveSlug = moduleSlug || project.integrationModuleSlug || 'cloned-module';
     const pkg = await buildPackageZipBytes(project, {
       moduleSlug: effectiveSlug,
       isolationStrategy,
+      packageLayout: safeLayout,
     });
 
     const safeFilename = pkg.filename.replace(/[^a-zA-Z0-9._-]/g, '-');

@@ -15,7 +15,7 @@ import {
   ShieldCheck,
 } from 'lucide-react';
 import { SUPERADMIN_EMAIL, type AccessRequestRecord } from '../lib/firebase';
-import type { CloneProject, IsolationStrategy } from '../types/clone';
+import type { CloneProject, IsolationStrategy, PackageLayout } from '../types/clone';
 import {
   buildIntegrationPrompt,
   buildPackageVirtualFiles,
@@ -28,6 +28,8 @@ interface IntegrationPackagePaneProps {
   onModuleSlugChange: (slug: string) => void;
   isolationStrategy: IsolationStrategy;
   onIsolationStrategyChange: (strategy: IsolationStrategy) => void;
+  packageLayout: PackageLayout;
+  onPackageLayoutChange: (layout: PackageLayout) => void;
   isExporting: boolean;
   onExportPackageZip: () => void;
   canDownload: boolean;
@@ -64,6 +66,8 @@ export const IntegrationPackagePane: React.FC<IntegrationPackagePaneProps> = ({
   onModuleSlugChange,
   isolationStrategy,
   onIsolationStrategyChange,
+  packageLayout,
+  onPackageLayoutChange,
   isExporting,
   onExportPackageZip,
   canDownload,
@@ -75,9 +79,7 @@ export const IntegrationPackagePane: React.FC<IntegrationPackagePaneProps> = ({
   const [copiedJson, setCopiedJson] = useState(false);
   const [copiedReaJson, setCopiedReaJson] = useState(false);
   const [copiedRecoveredFile, setCopiedRecoveredFile] = useState(false);
-  const [selectedGuideFile, setSelectedGuideFile] = useState<string>(
-    'AISTUDIO_INTEGRATION_GUIDE.md'
-  );
+  const [selectedGuideFile, setSelectedGuideFile] = useState<string>('README.md');
   const [reaTab, setReaTab] = useState<ReaSubTab>('overview');
   const [selectedRecoveredPath, setSelectedRecoveredPath] = useState<string>('');
   const [requestReason, setRequestReason] = useState('');
@@ -91,8 +93,9 @@ export const IntegrationPackagePane: React.FC<IntegrationPackagePaneProps> = ({
       buildPackageVirtualFiles(project, {
         moduleSlug: safeSlug,
         isolationStrategy,
+        packageLayout,
       }),
-    [project, safeSlug, isolationStrategy]
+    [project, safeSlug, isolationStrategy, packageLayout]
   );
 
   const integrationPrompt = useMemo(
@@ -100,8 +103,9 @@ export const IntegrationPackagePane: React.FC<IntegrationPackagePaneProps> = ({
       buildIntegrationPrompt(project, {
         moduleSlug: safeSlug,
         isolationStrategy,
+        packageLayout,
       }),
-    [project, safeSlug, isolationStrategy]
+    [project, safeSlug, isolationStrategy, packageLayout]
   );
 
   const activePreviewFile = useMemo(
@@ -358,6 +362,46 @@ export const IntegrationPackagePane: React.FC<IntegrationPackagePaneProps> = ({
                   : 'Cách ly 100% qua EmbedFrame sandbox, không xung đột Tailwind hay Router.'}
               </span>
             </p>
+          </div>
+        </div>
+
+        {/* ZIP Layout Selector */}
+        <div className="mt-5 border-t border-slate-100 pt-4 dark:border-slate-800/80">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div>
+              <div className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+                Cấu trúc đóng gói tệp .zip (kèm sẵn README.md &amp; CLOUDFLARE_DEPLOY.md)
+              </div>
+              <p className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
+                {packageLayout === 'aistudio-root'
+                  ? 'Giải nén ra là dùng ngay ở thư mục gốc cho Google AI Studio, Local Dev (:3000) và Wrangler Deploy.'
+                  : 'Đặt module chống xung đột ở gốc (src/modules/) và toàn bộ khung dự án độc lập trong standalone-project/.'}
+              </p>
+            </div>
+            <div className="grid grid-cols-2 gap-1 rounded-lg bg-slate-100 p-1 shrink-0 dark:bg-slate-900">
+              <button
+                type="button"
+                onClick={() => onPackageLayoutChange('aistudio-root')}
+                className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+                  packageLayout === 'aistudio-root'
+                    ? 'bg-white text-slate-900 shadow-xs dark:bg-slate-800 dark:text-slate-100'
+                    : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200'
+                }`}
+              >
+                AI Studio Root (Trực tiếp)
+              </button>
+              <button
+                type="button"
+                onClick={() => onPackageLayoutChange('hybrid-module')}
+                className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+                  packageLayout === 'hybrid-module'
+                    ? 'bg-white text-slate-900 shadow-xs dark:bg-slate-800 dark:text-slate-100'
+                    : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200'
+                }`}
+              >
+                Module + Standalone
+              </button>
+            </div>
           </div>
         </div>
 
@@ -1026,7 +1070,9 @@ export const IntegrationPackagePane: React.FC<IntegrationPackagePaneProps> = ({
               </li>
             ))}
             <li className="px-2.5 pt-2 text-[11px] font-medium text-slate-400">
-              + standalone-project/ ({project.files.length + 1} tệp mã nguồn gốc)
+              {packageLayout === 'aistudio-root'
+                ? `+ Mã nguồn gốc & Cloudflare D1/R2/KV trực tiếp tại root (${project.files.length} tệp)`
+                : `+ standalone-project/ (${project.files.length} tệp mã nguồn + Cloudflare Blueprint)`}
             </li>
             {recoveredSources.length > 0 && (
               <li className="px-2.5 pb-1 text-[11px] font-medium text-slate-400">

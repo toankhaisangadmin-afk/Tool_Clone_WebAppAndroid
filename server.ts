@@ -338,10 +338,16 @@ app.post('/api/packages/download', async (req, res) => {
       return;
     }
 
-    const { project, moduleSlug, isolationStrategy = 'hybrid-safe' } = req.body as {
+    const {
+      project,
+      moduleSlug,
+      isolationStrategy = 'hybrid-safe',
+      packageLayout,
+    } = req.body as {
       project?: CloneProject;
       moduleSlug?: string;
       isolationStrategy?: IsolationStrategy;
+      packageLayout?: 'hybrid-module' | 'aistudio-root';
     };
 
     if (!project || !project.id) {
@@ -349,10 +355,16 @@ app.post('/api/packages/download', async (req, res) => {
       return;
     }
 
+    const safeLayout =
+      packageLayout === 'aistudio-root' || packageLayout === 'hybrid-module'
+        ? packageLayout
+        : undefined;
+
     const effectiveSlug = moduleSlug || project.integrationModuleSlug || 'cloned-module';
     const pkg = await buildPackageZipBytes(project, {
       moduleSlug: effectiveSlug,
       isolationStrategy,
+      packageLayout: safeLayout,
     });
 
     await saveBackendZip(project.id, pkg.bytes, pkg.filename);

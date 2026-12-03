@@ -50,6 +50,7 @@ import {
   type DownloadGrantRecord,
 } from './lib/firebase';
 import {
+  buildCloudflareBlueprintProject,
   downloadProtectedPackageFromBackend,
   sanitizeModuleSlug,
 } from './utils/zipPackager';
@@ -57,6 +58,7 @@ import type {
   CloneProject,
   IsolationStrategy,
   OutputStack,
+  PackageLayout,
   TargetMode,
 } from './types/clone';
 
@@ -150,6 +152,8 @@ export default function App() {
   const [moduleSlug, setModuleSlug] = useState('cloned-module');
   const [isolationStrategy, setIsolationStrategy] =
     useState<IsolationStrategy>('hybrid-safe');
+  const [packageLayout, setPackageLayout] =
+    useState<PackageLayout>('hybrid-module');
 
   // Firebase Auth listener
   useEffect(() => {
@@ -247,6 +251,12 @@ export default function App() {
           sanitizeModuleSlug(
             activeProject.sourceMeta.packageId || activeProject.sourceMeta.title
           )
+      );
+      setPackageLayout(
+        activeProject.defaultPackageLayout ||
+          (activeProject.id.startsWith('cf_blueprint_')
+            ? 'aistudio-root'
+            : 'hybrid-module')
       );
     }
   }, [activeProject?.id]);
@@ -394,6 +404,73 @@ export default function App() {
     setErrorMessage(null);
   };
 
+  const handleOpenBlueprintStarter = (initialTab: WorkspaceTab = 'package') => {
+    const starter = buildCloudflareBlueprintProject({
+      superadminEmail: SUPERADMIN_EMAIL,
+    });
+    setProjects((prev) => [starter, ...prev.filter((p) => p.id !== starter.id)]);
+    setActiveProjectId(starter.id);
+    setModuleSlug(starter.integrationModuleSlug);
+    setPackageLayout('aistudio-root');
+    setShowAdminView(false);
+    setShowLibraryView(false);
+    setActiveTab(initialTab);
+    setErrorMessage(null);
+    setStatusBanner(
+      'Đã tạo sẵn gói khung AI Studio + Cloudflare Full-Stack (kèm README.md, CLOUDFLARE_DEPLOY.md, AI_STUDIO_BLUEPRINT.md).'
+    );
+  };
+
+  const handleDownloadBlueprintStarter = async () => {
+    if (isExporting) return;
+    const starter = buildCloudflareBlueprintProject({
+      superadminEmail: SUPERADMIN_EMAIL,
+    });
+    setProjects((prev) => [starter, ...prev.filter((p) => p.id !== starter.id)]);
+    setActiveProjectId(starter.id);
+    setModuleSlug(starter.integrationModuleSlug);
+    setPackageLayout('aistudio-root');
+    setShowAdminView(false);
+    setShowLibraryView(false);
+    setActiveTab('package');
+
+    if (!currentUser) {
+      setErrorMessage('Vui lòng đăng nhập Gmail trước khi tải gói cài đặt.');
+      return;
+    }
+    if (!canDownload) {
+      setErrorMessage(
+        `Tài khoản ${currentUser.email} chưa được Superadmin (${SUPERADMIN_EMAIL}) cấp phép tải gói cài đặt.`
+      );
+      return;
+    }
+
+    setErrorMessage(null);
+    setIsExporting(true);
+    try {
+      const idToken = await currentUser.getIdToken();
+      const { blob, filename } = await downloadProtectedPackageFromBackend({
+        idToken,
+        project: starter,
+        moduleSlug: starter.integrationModuleSlug,
+        isolationStrategy: 'hybrid-safe',
+        packageLayout: 'aistudio-root',
+      });
+      triggerBlobDownload(blob, filename);
+      setStatusBanner(
+        `Đã tải xuống ${filename} chứa đầy đủ README.md, CLOUDFLARE_DEPLOY.md, AI_STUDIO_BLUEPRINT.md và mã nguồn Cloudflare Full-Stack.`
+      );
+    } catch (err) {
+      setErrorMessage(
+        err instanceof Error
+          ? err.message
+          : 'Không thể tải gói khung AI Studio + Cloudflare.'
+      );
+    } finally {
+      setIsExporting(false);
+    }
+  };
+
   const handleDeleteProject = (id: string) => {
     setProjects((prev) => {
       const next = prev.filter((p) => p.id !== id);
@@ -530,6 +607,7 @@ export default function App() {
         project: activeProject,
         moduleSlug,
         isolationStrategy,
+        packageLayout,
       });
       triggerBlobDownload(blob, filename);
     } catch (err) {
@@ -555,6 +633,11 @@ export default function App() {
           project: localMatch,
           moduleSlug: slug,
           isolationStrategy,
+          packageLayout:
+            localMatch.defaultPackageLayout ||
+            (localMatch.id.startsWith('cf_blueprint_')
+              ? 'aistudio-root'
+              : 'hybrid-module'),
         });
         triggerBlobDownload(blob, filename);
         return;
@@ -636,6 +719,7 @@ export default function App() {
         onDeleteProject={handleDeleteProject}
         onSelectPreset={handleSelectPreset}
         onOpenLibrary={handleOpenLibrary}
+        onOpenBlueprintStarter={() => handleOpenBlueprintStarter('package')}
         isLibraryOpen={showLibraryView && !showAdminView}
         libraryCount={Math.max(backendPackages.length, projects.length)}
         mobileOpen={mobileSidebarOpen}
@@ -996,6 +1080,8 @@ export default function App() {
                     onModuleSlugChange={setModuleSlug}
                     isolationStrategy={isolationStrategy}
                     onIsolationStrategyChange={setIsolationStrategy}
+                    packageLayout={packageLayout}
+                    onPackageLayoutChange={setPackageLayout}
                     isExporting={isExporting}
                     onExportPackageZip={handleExportZip}
                     canDownload={canDownload}
@@ -1101,6 +1187,48 @@ export default function App() {
                         Clone Spotify (com.spotify.music)
                       </button>
                     </div>
+                  </div>
+                </div>
+              </div>
+
+              <div className="mt-6 rounded-xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-slate-900">
+                <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
+                  <div className="max-w-2xl">
+                    <div className="flex items-center gap-2.5 text-slate-900 dark:text-slate-100">
+                      <Layers className="h-5 w-5 text-blue-600 dark:text-blue-400" />
+                      <h2 className="font-display text-base font-semibold">
+                        03. Tạo gói khung Web AI Studio + Cloudflare Full-Stack
+                      </h2>
+                    </div>
+                    <p className="mt-2 text-xs leading-relaxed text-slate-600 dark:text-slate-400">
+                      Xuất sẵn bộ khung dự án web chuẩn{' '}
+                      <span className="font-mono">AI_STUDIO_BLUEPRINT.md</span> kèm{' '}
+                      <span className="font-mono">README.md</span>,{' '}
+                      <span className="font-mono">CLOUDFLARE_DEPLOY.md</span>,{' '}
+                      <span className="font-mono">wrangler.toml</span> (D1 · R2 · KV · Cron 03:00 VN), Express Dev Parity cổng 3000, Gmail Auth RS256 và GitHub Actions CI/CD để tải về dạng <span className="font-mono">.zip</span> nạp thẳng vào AI Studio.
+                    </p>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => handleOpenBlueprintStarter('code')}
+                      className="inline-flex h-10 items-center justify-center gap-2 rounded-lg border border-slate-300 bg-white px-4 text-xs font-medium text-slate-800 transition-colors hover:bg-slate-50 whitespace-nowrap shrink-0 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100 dark:hover:bg-slate-800"
+                    >
+                      <Code2 className="h-4 w-4" />
+                      <span>Mở xem cấu trúc &amp; Mã nguồn</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void handleDownloadBlueprintStarter()}
+                      disabled={isExporting}
+                      className="inline-flex h-10 items-center justify-center gap-2 rounded-lg bg-blue-600 px-4 text-xs font-medium text-white transition-colors hover:bg-blue-700 disabled:opacity-50 whitespace-nowrap shrink-0"
+                    >
+                      <Download className="h-4 w-4" />
+                      <span>
+                        {isExporting ? 'Đang đóng gói...' : 'Tải ngay gói (.zip)'}
+                      </span>
+                    </button>
                   </div>
                 </div>
               </div>

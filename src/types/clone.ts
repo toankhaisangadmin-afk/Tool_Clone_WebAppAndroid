@@ -8,6 +8,8 @@ export type OutputStack =
 
 export type IsolationStrategy = 'hybrid-safe' | 'iframe-strict' | 'scoped-native';
 
+export type PackageLayout = 'hybrid-module' | 'aistudio-root';
+
 export interface CloneFile {
   path: string;
   language: string;
@@ -154,6 +156,7 @@ export interface CloneProject {
   inputTarget: string;
   outputStack: OutputStack;
   integrationModuleSlug: string;
+  defaultPackageLayout?: PackageLayout;
   sourceMeta: CloneSourceMeta;
   blueprint: CloneBlueprint;
   extractedData: ExtractedDataBundle;
